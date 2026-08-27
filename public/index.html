@@ -1,0 +1,1924 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="theme-color" content="#6366f1" />
+<link rel="manifest" href="/manifest.json" />
+<link rel="apple-touch-icon" href="/icons/icon-192.png" />
+<title>Real-Time Chat</title>
+<style>
+  :root[data-theme="dark"] {
+    --bg: #0f172a; --panel: #1e293b; --panel-light: #334155; --input-bg: #0b1220;
+    --accent: #6366f1; --accent-hover: #4f46e5; --text: #e2e8f0; --text-dim: #94a3b8;
+    --success: #22c55e; --danger: #ef4444; --warning: #f59e0b;
+  }
+  :root[data-theme="light"] {
+    --bg: #f1f5f9; --panel: #ffffff; --panel-light: #e2e8f0; --input-bg: #f8fafc;
+    --accent: #6366f1; --accent-hover: #4f46e5; --text: #0f172a; --text-dim: #64748b;
+    --success: #16a34a; --danger: #dc2626; --warning: #d97706;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: var(--bg); color: var(--text); height: 100vh;
+    display: flex; align-items: center; justify-content: center; transition: background 0.2s, color 0.2s;
+  }
+
+  /* ---- Auth screen ---- */
+  #auth-screen { background: var(--panel); padding: 40px; border-radius: 12px; width: 340px; box-shadow: 0 10px 40px rgba(0,0,0,0.3); }
+  #auth-screen h1 { margin-top: 0; font-size: 22px; }
+  #auth-screen input {
+    width: 100%; padding: 10px 12px; margin-bottom: 12px; border-radius: 8px;
+    border: 1px solid var(--panel-light); background: var(--input-bg); color: var(--text); font-size: 14px;
+  }
+  #auth-screen button.primary {
+    width: 100%; padding: 10px; border: none; border-radius: 8px;
+    background: var(--accent); color: white; font-weight: 600; cursor: pointer;
+  }
+  #auth-screen button.primary:hover { background: var(--accent-hover); }
+  #auth-error { color: var(--danger); font-size: 13px; min-height: 18px; margin-bottom: 8px; }
+  #auth-switch { text-align: center; margin-top: 14px; font-size: 13px; color: var(--text-dim); }
+  #auth-switch a { color: var(--accent); cursor: pointer; text-decoration: underline; }
+
+  /* ---- App shell (after login) ---- */
+  #app-shell { display: none; width: 960px; max-width: 97vw; height: 92vh; flex-direction: column; }
+  #top-nav {
+    display: flex; align-items: center; gap: 4px; background: var(--panel); border-radius: 12px 12px 0 0;
+    padding: 8px 14px; border-bottom: 1px solid var(--panel-light);
+  }
+  #top-nav .nav-tab {
+    border: none; background: transparent; color: var(--text-dim); padding: 8px 16px; border-radius: 8px;
+    cursor: pointer; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px;
+  }
+  #top-nav .nav-tab.active { background: var(--accent); color: white; }
+  #top-nav .nav-tab:hover:not(.active) { background: var(--panel-light); }
+  #top-nav-spacer { flex: 1; }
+  #top-nav .icon-btn { border: none; background: var(--panel-light); color: var(--text); width: 32px; height: 32px; border-radius: 8px; cursor: pointer; font-size: 14px; }
+  #top-nav .icon-btn:hover { background: var(--accent); color: white; }
+
+  #view-container { flex: 1; background: var(--panel); border-radius: 0 0 12px 12px; overflow: hidden; box-shadow: 0 10px 40px rgba(0,0,0,0.3); }
+  .app-view { display: none; height: 100%; }
+  .app-view.active { display: flex; }
+
+  /* ---- Chat view ---- */
+  #chat-container { display: grid; grid-template-columns: 240px 1fr; height: 100%; width: 100%; }
+  #sidebar { background: var(--bg); padding: 16px; border-right: 1px solid var(--panel-light); overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+  .avatar { width: 32px; height: 32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white; font-weight: 700; font-size: 13px; flex-shrink: 0; }
+  .icon-btn { border: none; background: var(--panel-light); color: var(--text); width: 30px; height: 30px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+  .icon-btn:hover { background: var(--accent); color: white; }
+
+  #room-switcher { display: flex; gap: 6px; }
+  #room-switcher input { flex: 1; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--panel-light); background: var(--input-bg); color: var(--text); font-size: 13px; }
+  #room-switcher button { border: none; background: var(--accent); color: white; border-radius: 6px; padding: 0 10px; cursor: pointer; font-size: 13px; }
+
+  #group-call-btn { width: 100%; padding: 8px; border: none; border-radius: 8px; background: var(--success); color: white; font-weight: 600; cursor: pointer; font-size: 13px; }
+  #new-group-btn { width: 100%; padding: 7px; border: 1px dashed var(--panel-light); border-radius: 8px; background: transparent; color: var(--text-dim); cursor: pointer; font-size: 12px; }
+  #new-group-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+  .sidebar-section h3 { font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 0.05em; margin: 0 0 6px; }
+  #user-list, #all-users-list, #group-list { list-style: none; padding: 0; margin: 0; }
+  #user-list li, #all-users-list li, #group-list li { padding: 6px 0; font-size: 13px; display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .user-name-row { display: flex; align-items: center; gap: 6px; overflow: hidden; cursor: pointer; }
+  .user-name-row span.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--success); flex-shrink: 0; }
+  .call-btns { display: flex; gap: 4px; flex-shrink: 0; }
+  .call-btn { border: none; background: var(--panel-light); color: var(--text); width: 24px; height: 24px; border-radius: 6px; cursor: pointer; font-size: 11px; }
+  .call-btn:hover { background: var(--accent); color: white; }
+
+  #main-panel { display: flex; flex-direction: column; height: 100%; min-width: 0; }
+  #chat-header { padding: 14px 20px; border-bottom: 1px solid var(--panel-light); display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  #chat-header h2 { margin: 0; font-size: 16px; }
+  #room-label { color: var(--text-dim); font-size: 12px; }
+
+  #search-bar { display: none; padding: 8px 20px; border-bottom: 1px solid var(--panel-light); gap: 8px; }
+  #search-bar input { flex: 1; padding: 7px 10px; border-radius: 6px; border: 1px solid var(--panel-light); background: var(--input-bg); color: var(--text); font-size: 13px; }
+  #search-results { font-size: 12px; color: var(--text-dim); padding: 0 20px; }
+
+  #messages { flex: 1; overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 14px; }
+  #load-more-btn { align-self: center; background: var(--panel-light); border: none; color: var(--text); padding: 6px 14px; border-radius: 20px; cursor: pointer; font-size: 12px; }
+  .msg { max-width: 78%; position: relative; }
+  .msg .meta { font-size: 11px; color: var(--text-dim); margin-bottom: 2px; display: flex; align-items: center; gap: 4px; }
+  .msg .bubble { background: var(--panel-light); padding: 8px 12px; border-radius: 10px; font-size: 14px; word-wrap: break-word; white-space: pre-wrap; }
+  .msg .bubble a { color: #93c5fd; }
+  .msg .bubble img { max-width: 260px; max-height: 260px; border-radius: 8px; display: block; cursor: pointer; margin-top: 4px; }
+  .msg .file-chip { display: flex; align-items: center; gap: 8px; background: rgba(0,0,0,0.15); padding: 8px 10px; border-radius: 8px; margin-top: 4px; text-decoration: none; color: inherit; }
+  .msg .file-chip .file-icon { font-size: 20px; }
+  .msg .file-chip .file-info { font-size: 12px; overflow: hidden; }
+  .msg .file-chip .file-info .fname { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 160px; }
+  .msg.own { align-self: flex-end; }
+  .msg.own .bubble { background: var(--accent); color: white; }
+  .msg.own .bubble a { color: #dbeafe; }
+  .msg.system { align-self: center; color: var(--text-dim); font-size: 12px; font-style: italic; }
+  .msg.deleted .bubble { font-style: italic; color: var(--text-dim); background: transparent; border: 1px dashed var(--panel-light); }
+  .edited-tag { font-size: 10px; color: var(--text-dim); font-style: italic; }
+  .read-receipt { font-size: 11px; }
+  .read-receipt.read { color: #60a5fa; }
+
+  .reaction-bar { display: flex; gap: 4px; margin-top: 4px; flex-wrap: wrap; align-items: center; }
+  .reaction-chip { font-size: 12px; background: var(--panel-light); border: 1px solid transparent; border-radius: 12px; padding: 1px 7px; cursor: pointer; display: flex; gap: 3px; align-items: center; }
+  .reaction-chip.mine { border-color: var(--accent); }
+  .msg-actions { position: absolute; top: -14px; display: flex; gap: 2px; opacity: 0; transition: opacity 0.15s; background: var(--panel); border-radius: 14px; padding: 2px; box-shadow: 0 2px 8px rgba(0,0,0,0.25); }
+  .msg.own .msg-actions { right: 0; }
+  .msg:not(.own) .msg-actions { left: 0; }
+  .msg:hover .msg-actions { opacity: 1; }
+  .msg-actions button { border: none; background: transparent; font-size: 13px; cursor: pointer; padding: 4px 6px; border-radius: 10px; color: var(--text); }
+  .msg-actions button:hover { background: var(--panel-light); }
+  .react-picker { display: none; position: absolute; top: -34px; background: var(--panel); border: 1px solid var(--panel-light); border-radius: 20px; padding: 4px 6px; gap: 2px; z-index: 5; box-shadow: 0 4px 10px rgba(0,0,0,0.3); }
+  .msg.own .react-picker { right: 0; }
+  .react-picker.show { display: flex; }
+  .react-picker button { border: none; background: transparent; font-size: 16px; cursor: pointer; padding: 2px 4px; border-radius: 6px; }
+  .react-picker button:hover { background: var(--panel-light); }
+  .edit-input-row { display: flex; gap: 6px; margin-top: 4px; }
+  .edit-input-row input { flex: 1; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--panel-light); background: var(--input-bg); color: var(--text); font-size: 13px; }
+  .edit-input-row button { border: none; border-radius: 6px; padding: 6px 10px; cursor: pointer; font-size: 12px; }
+
+  #typing-indicator { height: 18px; padding: 0 20px; font-size: 12px; color: var(--text-dim); font-style: italic; }
+
+  #attachment-preview-bar { display: none; padding: 8px 20px; border-top: 1px solid var(--panel-light); align-items: center; gap: 10px; }
+  #attachment-preview-bar img { height: 46px; border-radius: 6px; }
+  #attachment-preview-bar span { font-size: 12px; color: var(--text-dim); }
+  #attachment-cancel-btn { margin-left: auto; background: var(--danger); border: none; color: white; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
+
+  #chat-form { display: flex; gap: 8px; padding: 14px 20px; border-top: 1px solid var(--panel-light); align-items: center; }
+  #chat-form input[type="text"] { flex: 1; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--panel-light); background: var(--input-bg); color: var(--text); font-size: 14px; }
+  #chat-form button[type="submit"] { width: auto; padding: 10px 20px; white-space: nowrap; border: none; border-radius: 8px; background: var(--accent); color: white; font-weight: 600; cursor: pointer; }
+  #chat-form button[type="submit"]:hover { background: var(--accent-hover); }
+  #file-btn { width: 40px; height: 40px; border-radius: 8px; border: 1px solid var(--panel-light); background: var(--input-bg); color: var(--text); cursor: pointer; font-size: 17px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  #file-btn:hover { background: var(--panel-light); }
+  #file-input { display: none; }
+
+  ::-webkit-scrollbar { width: 8px; }
+  ::-webkit-scrollbar-thumb { background: var(--panel-light); border-radius: 4px; }
+
+  /* ---- Status view ---- */
+  #status-view { flex-direction: column; width: 100%; padding: 20px; overflow-y: auto; gap: 20px; }
+  #status-view h2 { margin: 0; font-size: 18px; }
+  #status-bar { display: flex; gap: 16px; flex-wrap: wrap; }
+  .status-circle-wrap { display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer; width: 76px; }
+  .status-circle { width: 60px; height: 60px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 700; color: white; font-size: 18px; border: 3px solid var(--accent); position: relative; }
+  .status-circle.add-new { border: 2px dashed var(--panel-light); background: var(--panel-light); color: var(--text-dim); font-size: 24px; }
+  .status-circle-label { font-size: 11px; color: var(--text-dim); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; width: 100%; }
+
+  #status-viewer { display: none; position: fixed; inset: 0; background: #000; z-index: 300; align-items: center; justify-content: center; flex-direction: column; }
+  #status-viewer.show { display: flex; }
+  #status-progress-row { display: flex; gap: 4px; width: 90%; max-width: 420px; position: absolute; top: 14px; }
+  .status-progress-seg { flex: 1; height: 3px; background: rgba(255,255,255,0.3); border-radius: 2px; overflow: hidden; }
+  .status-progress-fill { height: 100%; width: 0%; background: white; }
+  #status-viewer-header { position: absolute; top: 26px; left: 18px; display: flex; align-items: center; gap: 8px; color: white; font-size: 13px; }
+  #status-viewer-close { position: absolute; top: 20px; right: 18px; background: transparent; border: none; color: white; font-size: 22px; cursor: pointer; }
+  #status-content-box { width: 90%; max-width: 420px; aspect-ratio: 9/16; max-height: 80vh; border-radius: 14px; display: flex; align-items: center; justify-content: center; color: white; font-size: 22px; text-align: center; padding: 24px; overflow: hidden; }
+  #status-content-box img { width: 100%; height: 100%; object-fit: contain; }
+  #status-viewers-label { position: absolute; bottom: 20px; color: rgba(255,255,255,0.7); font-size: 12px; }
+
+  #status-create-modal, #group-create-modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.7); z-index: 300; align-items: center; justify-content: center; }
+  #status-create-modal.show, #group-create-modal.show { display: flex; }
+  .modal-box { background: var(--panel); padding: 24px; border-radius: 14px; width: 340px; }
+  .modal-box h3 { margin-top: 0; }
+  .modal-box textarea, .modal-box input[type="text"] { width: 100%; padding: 10px; border-radius: 8px; border: 1px solid var(--panel-light); background: var(--input-bg); color: var(--text); font-size: 14px; margin-bottom: 10px; resize: vertical; }
+  .modal-box .modal-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  .modal-box .modal-actions button { border: none; border-radius: 8px; padding: 8px 16px; cursor: pointer; font-size: 13px; font-weight: 600; }
+  .modal-box .btn-primary { background: var(--accent); color: white; }
+  .modal-box .btn-secondary { background: var(--panel-light); color: var(--text); }
+  .member-checklist { max-height: 140px; overflow-y: auto; margin-bottom: 10px; }
+  .member-checklist label { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
+
+  /* ---- Feed view ---- */
+  #feed-view { flex-direction: column; width: 100%; overflow-y: auto; align-items: center; padding: 20px 0 60px; gap: 16px; }
+  #feed-composer { width: 100%; max-width: 560px; background: var(--bg); border-radius: 12px; padding: 14px; }
+  #feed-composer textarea { width: 100%; border: 1px solid var(--panel-light); background: var(--input-bg); color: var(--text); border-radius: 8px; padding: 10px; font-size: 14px; resize: vertical; min-height: 50px; }
+  #feed-composer-actions { display: flex; justify-content: space-between; align-items: center; margin-top: 8px; }
+  #feed-composer-actions button.post-btn { border: none; background: var(--accent); color: white; border-radius: 8px; padding: 8px 18px; cursor: pointer; font-weight: 600; font-size: 13px; }
+  .post-card { width: 100%; max-width: 560px; background: var(--bg); border-radius: 12px; padding: 14px; }
+  .post-header { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; }
+  .post-header .name { font-weight: 600; font-size: 14px; }
+  .post-header .time { font-size: 11px; color: var(--text-dim); }
+  .post-text { font-size: 14px; white-space: pre-wrap; margin-bottom: 8px; }
+  .post-image { width: 100%; border-radius: 10px; max-height: 400px; object-fit: cover; margin-bottom: 8px; }
+  .post-actions { display: flex; gap: 16px; border-top: 1px solid var(--panel-light); padding-top: 8px; }
+  .post-actions button { border: none; background: transparent; color: var(--text-dim); cursor: pointer; font-size: 13px; display: flex; align-items: center; gap: 5px; }
+  .post-actions button.liked { color: #ef4444; font-weight: 600; }
+  .post-comments { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .post-comment { font-size: 13px; background: var(--panel-light); border-radius: 8px; padding: 6px 10px; }
+  .post-comment .cname { font-weight: 600; margin-right: 4px; }
+  .post-comment-form { display: flex; gap: 6px; margin-top: 6px; }
+  .post-comment-form input { flex: 1; padding: 6px 10px; border-radius: 16px; border: 1px solid var(--panel-light); background: var(--input-bg); color: var(--text); font-size: 12px; }
+  #feed-sentinel { height: 1px; }
+  #feed-loading { text-align: center; color: var(--text-dim); font-size: 12px; padding: 10px; }
+
+  /* ---- Calls ---- */
+  #call-modal, #call-screen, #group-call-screen { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.75); align-items: center; justify-content: center; z-index: 100; }
+  #call-modal-box { background: var(--panel); padding: 30px; border-radius: 14px; width: 300px; text-align: center; }
+  #call-modal-box .call-avatar { width: 64px; height: 64px; border-radius: 50%; background: var(--accent); display: flex; align-items: center; justify-content: center; font-size: 26px; margin: 0 auto 14px; }
+  #call-modal-box h3 { margin: 0 0 4px; }
+  #call-modal-box p { color: var(--text-dim); margin: 0 0 20px; font-size: 13px; }
+  .call-modal-actions { display: flex; gap: 10px; }
+  .call-modal-actions button { flex: 1; padding: 10px; border: none; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; }
+  #call-accept-btn { background: var(--success); color: white; }
+  #call-reject-btn { background: var(--danger); color: white; }
+
+  #call-screen-box, #group-call-box { width: 90vw; max-width: 900px; height: 80vh; background: #000; border-radius: 14px; overflow: hidden; position: relative; display: flex; align-items: center; justify-content: center; }
+  #remote-video { width: 100%; height: 100%; object-fit: cover; background: #111827; }
+  #local-video { position: absolute; bottom: 20px; right: 20px; width: 160px; height: 120px; border-radius: 10px; object-fit: cover; border: 2px solid var(--panel-light); background: #111827; }
+  #call-status-label, #group-call-status-label { position: absolute; top: 20px; left: 20px; background: rgba(0,0,0,0.5); padding: 6px 14px; border-radius: 20px; font-size: 13px; color: white; z-index: 2; }
+  #call-controls, #group-call-controls { position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 12px; z-index: 2; }
+  #call-controls button, #group-call-controls button { width: 48px; height: 48px; border-radius: 50%; border: none; background: var(--panel-light); color: white; font-size: 18px; cursor: pointer; }
+  button.active-off { background: var(--warning) !important; }
+  button.active-on { background: var(--accent) !important; }
+  #hangup-btn, #group-hangup-btn { background: var(--danger) !important; }
+
+  #group-video-grid { width: 100%; height: 100%; display: grid; gap: 6px; padding: 6px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); align-content: center; }
+  .group-video-tile { position: relative; background: #111827; border-radius: 10px; overflow: hidden; aspect-ratio: 4/3; }
+  .group-video-tile video { width: 100%; height: 100%; object-fit: cover; }
+  .group-video-tile .tile-label { position: absolute; bottom: 6px; left: 8px; background: rgba(0,0,0,0.55); color: white; font-size: 12px; padding: 2px 8px; border-radius: 10px; }
+
+  #toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: var(--danger); color: white; padding: 10px 18px; border-radius: 8px; font-size: 13px; display: none; z-index: 400; max-width: 80vw; text-align: center; }
+
+  @media (max-width: 640px) {
+    #chat-container { grid-template-columns: 1fr; }
+    #sidebar.mobile-hidden { display: none; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Auth Screen -->
+<div id="auth-screen">
+  <h1 id="auth-title">💬 Log In</h1>
+  <div id="auth-error"></div>
+  <input id="auth-username" type="text" placeholder="Username" maxlength="20" autocomplete="username" />
+  <input id="auth-password" type="password" placeholder="Password" autocomplete="current-password" />
+  <button class="primary" id="auth-submit-btn">Log In</button>
+  <div id="auth-switch">Don't have an account? <a id="auth-switch-link">Sign up</a></div>
+</div>
+
+<!-- App Shell -->
+<div id="app-shell">
+  <div id="top-nav">
+    <button class="nav-tab active" data-view="chat">💬 Chats</button>
+    <button class="nav-tab" data-view="status">⭕ Status</button>
+    <button class="nav-tab" data-view="feed">📰 Feed</button>
+    <div id="top-nav-spacer"></div>
+    <div class="avatar" id="me-avatar" style="margin-right:6px;"></div>
+    <span id="me-name" style="font-size:13px;font-weight:600;margin-right:8px;"></span>
+    <button class="icon-btn" id="theme-toggle-btn" title="Toggle theme">🌙</button>
+    <button class="icon-btn" id="notif-toggle-btn" title="Enable notifications">🔔</button>
+    <button class="icon-btn" id="logout-btn" title="Log out">⏻</button>
+  </div>
+
+  <div id="view-container">
+    <!-- Chat View -->
+    <div class="app-view active" id="view-chat">
+      <div id="chat-container">
+        <div id="sidebar">
+          <div class="sidebar-section">
+            <h3>Room</h3>
+            <div id="room-switcher">
+              <input id="room-input" type="text" placeholder="Room name" maxlength="30" />
+              <button id="room-join-btn">Go</button>
+            </div>
+          </div>
+
+          <button id="group-call-btn">🎥 Start Group Call</button>
+
+          <div class="sidebar-section">
+            <h3>Online — <span id="user-count">0</span></h3>
+            <ul id="user-list"></ul>
+          </div>
+
+          <div class="sidebar-section">
+            <h3>Groups</h3>
+            <ul id="group-list"></ul>
+            <button id="new-group-btn">+ New Group</button>
+          </div>
+
+          <div class="sidebar-section">
+            <h3>Direct Messages</h3>
+            <ul id="all-users-list"></ul>
+          </div>
+        </div>
+
+        <div id="main-panel">
+          <div id="chat-header">
+            <div>
+              <h2 id="room-title"></h2>
+              <span id="room-label"></span>
+            </div>
+            <button class="icon-btn" id="search-toggle-btn" title="Search messages">🔍</button>
+          </div>
+
+          <div id="search-bar">
+            <input id="search-input" type="text" placeholder="Search messages in this room..." />
+            <button class="icon-btn" id="search-close-btn">✕</button>
+          </div>
+          <div id="search-results"></div>
+
+          <div id="messages"></div>
+          <div id="typing-indicator"></div>
+
+          <div id="attachment-preview-bar">
+            <img id="attachment-preview-img" src="" alt="preview" style="display:none;" />
+            <span id="attachment-preview-name"></span>
+            <button id="attachment-cancel-btn">Remove</button>
+          </div>
+
+          <form id="chat-form">
+            <button type="button" id="file-btn" title="Send a file or image">📎</button>
+            <input id="file-input" type="file" />
+            <input id="message-input" type="text" placeholder="Type a message..." maxlength="1000" autocomplete="off" />
+            <button type="submit">Send</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- Status View -->
+    <div class="app-view" id="view-status">
+      <div id="status-view">
+        <h2>Status</h2>
+        <div id="status-bar"></div>
+      </div>
+    </div>
+
+    <!-- Feed View -->
+    <div class="app-view" id="view-feed">
+      <div id="feed-view">
+        <div id="feed-composer">
+          <textarea id="feed-text-input" placeholder="What's on your mind?" maxlength="2000"></textarea>
+          <div id="feed-composer-actions">
+            <button type="button" class="icon-btn" id="feed-file-btn" title="Add a photo">🖼️</button>
+            <input id="feed-file-input" type="file" accept="image/*" style="display:none;" />
+            <button type="button" class="post-btn" id="feed-post-btn">Post</button>
+          </div>
+        </div>
+        <div id="feed-posts"></div>
+        <div id="feed-sentinel"></div>
+        <div id="feed-loading" style="display:none;">Loading more...</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- New Group Modal -->
+<div id="group-create-modal">
+  <div class="modal-box">
+    <h3>New Group</h3>
+    <input type="text" id="group-name-input" placeholder="Group name" maxlength="40" />
+    <div class="member-checklist" id="group-member-checklist"></div>
+    <div class="modal-actions">
+      <button class="btn-secondary" id="group-cancel-btn">Cancel</button>
+      <button class="btn-primary" id="group-create-btn">Create</button>
+    </div>
+  </div>
+</div>
+
+<!-- New Status Modal -->
+<div id="status-create-modal">
+  <div class="modal-box">
+    <h3>Add Status</h3>
+    <textarea id="status-text-input" placeholder="Share a text update..." maxlength="300" rows="3"></textarea>
+    <div style="font-size:12px;color:var(--text-dim);margin-bottom:10px;">or</div>
+    <button type="button" class="btn-secondary" id="status-image-btn" style="width:100%;margin-bottom:10px;">🖼️ Choose an image instead</button>
+    <input id="status-file-input" type="file" accept="image/*" style="display:none;" />
+    <div class="modal-actions">
+      <button class="btn-secondary" id="status-cancel-btn">Cancel</button>
+      <button class="btn-primary" id="status-post-btn">Post Status</button>
+    </div>
+  </div>
+</div>
+
+<!-- Status Viewer -->
+<div id="status-viewer">
+  <div id="status-progress-row"></div>
+  <div id="status-viewer-header">
+    <div class="avatar" id="status-viewer-avatar" style="width:30px;height:30px;font-size:12px;"></div>
+    <span id="status-viewer-username"></span>
+    <span id="status-viewer-time" style="opacity:0.6;"></span>
+  </div>
+  <button id="status-viewer-close">✕</button>
+  <div id="status-content-box"></div>
+  <div id="status-viewers-label"></div>
+</div>
+
+<!-- Incoming 1-1 call modal -->
+<div id="call-modal">
+  <div id="call-modal-box">
+    <div class="call-avatar">📞</div>
+    <h3 id="incoming-call-name"></h3>
+    <p id="incoming-call-type"></p>
+    <div class="call-modal-actions">
+      <button id="call-reject-btn">Decline</button>
+      <button id="call-accept-btn">Accept</button>
+    </div>
+  </div>
+</div>
+
+<!-- Active 1-1 call screen -->
+<div id="call-screen">
+  <div id="call-screen-box">
+    <span id="call-status-label">Connecting...</span>
+    <video id="remote-video" autoplay playsinline></video>
+    <video id="local-video" autoplay playsinline muted></video>
+    <div id="call-controls">
+      <button id="toggle-mic-btn" title="Mute/unmute">🎤</button>
+      <button id="toggle-cam-btn" title="Camera on/off">🎥</button>
+      <button id="toggle-screenshare-btn" title="Share screen">🖥️</button>
+      <button id="toggle-blur-btn" title="Blur background (experimental)">🌫️</button>
+      <button id="hangup-btn" title="End call">📵</button>
+    </div>
+  </div>
+</div>
+
+<!-- Group call screen -->
+<div id="group-call-screen">
+  <div id="group-call-box">
+    <span id="group-call-status-label">In group call</span>
+    <div id="group-video-grid"></div>
+    <div id="group-call-controls">
+      <button id="group-toggle-mic-btn" title="Mute/unmute">🎤</button>
+      <button id="group-toggle-cam-btn" title="Camera on/off">🎥</button>
+      <button id="group-toggle-screenshare-btn" title="Share screen">🖥️</button>
+      <button id="group-toggle-blur-btn" title="Blur background (experimental)">🌫️</button>
+      <button id="group-hangup-btn" title="Leave call">📵</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  // ===========================================================================
+  // State
+  // ===========================================================================
+  let socket = null;
+  let authToken = localStorage.getItem('chat_token') || null;
+  let me = null;
+  let currentRoom = null;
+  let currentRoomIsDm = false;
+  let currentRoomIsGroup = false;
+  let currentDmTarget = null;
+  let currentGroup = null;
+  let allMessages = [];
+  let oldestLoadedTimestamp = null;
+  let hasMoreHistory = false;
+  let typingTimeout = null;
+  let pendingAttachment = null;
+  let unreadCount = 0;
+  let allUsersCache = [];
+
+  const QUICK_REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+  const $ = (id) => document.getElementById(id);
+
+  // ===========================================================================
+  // DOM references
+  // ===========================================================================
+  const authScreen = $('auth-screen');
+  const authTitle = $('auth-title');
+  const authError = $('auth-error');
+  const authUsername = $('auth-username');
+  const authPassword = $('auth-password');
+  const authSubmitBtn = $('auth-submit-btn');
+  const authSwitchLink = $('auth-switch-link');
+  const authSwitchText = $('auth-switch');
+
+  const appShell = $('app-shell');
+  const meAvatar = $('me-avatar');
+  const meName = $('me-name');
+  const themeToggleBtn = $('theme-toggle-btn');
+  const notifToggleBtn = $('notif-toggle-btn');
+  const logoutBtn = $('logout-btn');
+
+  const roomInput = $('room-input');
+  const roomJoinBtn = $('room-join-btn');
+  const groupCallBtn = $('group-call-btn');
+  const newGroupBtn = $('new-group-btn');
+
+  const userListEl = $('user-list');
+  const userCountEl = $('user-count');
+  const allUsersListEl = $('all-users-list');
+  const groupListEl = $('group-list');
+
+  const roomTitle = $('room-title');
+  const roomLabel = $('room-label');
+  const searchToggleBtn = $('search-toggle-btn');
+  const searchBar = $('search-bar');
+  const searchInput = $('search-input');
+  const searchCloseBtn = $('search-close-btn');
+  const searchResultsEl = $('search-results');
+
+  const messagesEl = $('messages');
+  const typingIndicator = $('typing-indicator');
+
+  const attachmentPreviewBar = $('attachment-preview-bar');
+  const attachmentPreviewImg = $('attachment-preview-img');
+  const attachmentPreviewName = $('attachment-preview-name');
+  const attachmentCancelBtn = $('attachment-cancel-btn');
+
+  const chatForm = $('chat-form');
+  const fileBtn = $('file-btn');
+  const fileInput = $('file-input');
+  const messageInput = $('message-input');
+
+  const toast = $('toast');
+
+  // ===========================================================================
+  // Utilities
+  // ===========================================================================
+  function showToast(text, duration = 3000) {
+    toast.textContent = text;
+    toast.style.display = 'block';
+    clearTimeout(showToast._t);
+    showToast._t = setTimeout(() => { toast.style.display = 'none'; }, duration);
+  }
+  function escapeHtml(str) {
+    const d = document.createElement('div');
+    d.textContent = str;
+    return d.innerHTML;
+  }
+  function renderRichText(text) {
+    let html = escapeHtml(text);
+    html = html.replace(/(https?:\/\/[^\s<]+)/g, '<a href="$1" target="_blank" rel="noopener noreferrer">$1</a>');
+    html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+    html = html.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+    return html;
+  }
+  function apiHeaders(extra) {
+    return Object.assign({ 'Content-Type': 'application/json' }, authToken ? { 'x-auth-token': authToken } : {}, extra || {});
+  }
+  function initials(name) { return (name || '?').slice(0, 2).toUpperCase(); }
+  function formatFileSize(bytes) {
+    if (bytes < 1024) return bytes + ' B';
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB';
+    return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+  }
+  function timeAgo(ts) {
+    const s = Math.floor((Date.now() - ts) / 1000);
+    if (s < 60) return 'just now';
+    if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+    if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+    return `${Math.floor(s / 86400)}d ago`;
+  }
+
+  // ===========================================================================
+  // Theme
+  // ===========================================================================
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    themeToggleBtn.textContent = theme === 'dark' ? '🌙' : '☀️';
+    localStorage.setItem('chat_theme', theme);
+  }
+  applyTheme(localStorage.getItem('chat_theme') || 'dark');
+  themeToggleBtn.addEventListener('click', () => {
+    applyTheme(document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark');
+  });
+
+  // ===========================================================================
+  // Top navigation tabs
+  // ===========================================================================
+  document.querySelectorAll('.nav-tab').forEach((tab) => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.nav-tab').forEach((t) => t.classList.remove('active'));
+      document.querySelectorAll('.app-view').forEach((v) => v.classList.remove('active'));
+      tab.classList.add('active');
+      $(`view-${tab.dataset.view}`).classList.add('active');
+      if (tab.dataset.view === 'status') loadStatusBar();
+      if (tab.dataset.view === 'feed' && feedPosts.length === 0) loadFeedPage(true);
+    });
+  });
+
+  // ===========================================================================
+  // Service Worker + Push Notifications
+  // ===========================================================================
+  let swRegistration = null;
+
+  async function registerServiceWorker() {
+    if (!('serviceWorker' in navigator)) return;
+    try {
+      swRegistration = await navigator.serviceWorker.register('/service-worker.js');
+    } catch (err) {
+      console.warn('Service worker registration failed:', err);
+    }
+  }
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    const rawData = atob(base64);
+    return Uint8Array.from([...rawData].map((c) => c.charCodeAt(0)));
+  }
+
+  async function enablePushNotifications() {
+    if (!('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+      showToast('Push notifications are not supported in this browser.');
+      return;
+    }
+    const permission = await Notification.requestPermission();
+    if (permission !== 'granted') {
+      showToast('Notification permission was not granted.');
+      return;
+    }
+    try {
+      if (!swRegistration) await registerServiceWorker();
+      const keyRes = await fetch('/api/push/vapid-public-key').then((r) => r.json());
+      const subscription = await swRegistration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(keyRes.publicKey),
+      });
+      await fetch('/api/push/subscribe', {
+        method: 'POST', headers: apiHeaders(), body: JSON.stringify({ subscription }),
+      });
+      notifToggleBtn.textContent = '🔔';
+      notifToggleBtn.style.background = 'var(--success)';
+      showToast('Push notifications enabled — you\'ll get alerts even if the browser is closed.');
+    } catch (err) {
+      console.error('Push subscription failed:', err);
+      showToast('Could not enable push notifications.');
+    }
+  }
+  notifToggleBtn.addEventListener('click', enablePushNotifications);
+
+  // In-tab notification (sound + title + Notification API) for when the tab is open but unfocused
+  if ('Notification' in window && Notification.permission === 'default') {
+    setTimeout(() => Notification.requestPermission().catch(() => {}), 1500);
+  }
+  let audioCtx = null;
+  function playBeep() {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = 'sine'; osc.frequency.value = 880;
+      gain.gain.setValueAtTime(0.08, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.25);
+      osc.connect(gain).connect(audioCtx.destination);
+      osc.start(); osc.stop(audioCtx.currentTime + 0.25);
+    } catch (e) {}
+  }
+  function notifyNewMessage(message) {
+    if (document.hidden) {
+      unreadCount++;
+      document.title = `(${unreadCount}) Real-Time Chat`;
+      playBeep();
+      if ('Notification' in window && Notification.permission === 'granted') {
+        new Notification(message.username, {
+          body: message.text || (message.attachment ? `Sent a file: ${message.attachment.filename}` : 'New message'),
+        });
+      }
+    }
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) { unreadCount = 0; document.title = 'Real-Time Chat'; }
+  });
+
+  // ===========================================================================
+  // Auth
+  // ===========================================================================
+  let authMode = 'login';
+
+  function refreshAuthSwitchLink() {
+    document.getElementById('auth-switch-link').addEventListener('click', toggleAuthMode);
+  }
+  function toggleAuthMode() {
+    authMode = authMode === 'login' ? 'register' : 'login';
+    authTitle.textContent = authMode === 'login' ? '💬 Log In' : '💬 Sign Up';
+    authSubmitBtn.textContent = authMode === 'login' ? 'Log In' : 'Sign Up';
+    authSwitchText.innerHTML = authMode === 'login'
+      ? `Don't have an account? <a id="auth-switch-link">Sign up</a>`
+      : `Already have an account? <a id="auth-switch-link">Log in</a>`;
+    refreshAuthSwitchLink();
+    authError.textContent = '';
+  }
+  refreshAuthSwitchLink();
+
+  authSubmitBtn.addEventListener('click', async () => {
+    const username = authUsername.value.trim();
+    const password = authPassword.value;
+    authError.textContent = '';
+    if (!username || !password) { authError.textContent = 'Please fill in both fields.'; return; }
+
+    const endpoint = authMode === 'login' ? '/api/login' : '/api/register';
+    try {
+      const res = await fetch(endpoint, { method: 'POST', headers: apiHeaders(), body: JSON.stringify({ username, password }) });
+      const data = await res.json();
+      if (!data.ok) { authError.textContent = data.error; return; }
+      authToken = data.token;
+      me = data.user;
+      localStorage.setItem('chat_token', authToken);
+      enterApp();
+    } catch (err) {
+      authError.textContent = 'Network error. Is the server running?';
+    }
+  });
+  [authUsername, authPassword].forEach((el) => el.addEventListener('keydown', (e) => { if (e.key === 'Enter') authSubmitBtn.click(); }));
+
+  logoutBtn.addEventListener('click', async () => {
+    try { await fetch('/api/logout', { method: 'POST', headers: apiHeaders() }); } catch (e) {}
+    localStorage.removeItem('chat_token');
+    location.reload();
+  });
+
+  async function tryAutoLogin() {
+    if (!authToken) return;
+    try {
+      const res = await fetch('/api/me', { headers: apiHeaders() });
+      const data = await res.json();
+      if (data.ok) { me = data.user; enterApp(); }
+      else localStorage.removeItem('chat_token');
+    } catch (e) {}
+  }
+  tryAutoLogin();
+  registerServiceWorker();
+
+  // ===========================================================================
+  // Enter app
+  // ===========================================================================
+  function enterApp() {
+    authScreen.style.display = 'none';
+    appShell.style.display = 'flex';
+
+    meName.textContent = me.username;
+    meAvatar.textContent = initials(me.username);
+    meAvatar.style.background = me.avatarColor || '#6366f1';
+
+    socket = io({ auth: { token: authToken } });
+    registerSocketHandlers();
+    loadAllUsers();
+    loadGroups();
+    joinRoom('general');
+  }
+
+  async function loadAllUsers() {
+    try {
+      const res = await fetch('/api/users', { headers: apiHeaders() });
+      const data = await res.json();
+      if (!data.ok) return;
+      allUsersCache = data.users.filter((u) => u.id !== me.id);
+      allUsersListEl.innerHTML = '';
+      allUsersCache.forEach((u) => {
+        const li = document.createElement('li');
+        li.innerHTML = `<span class="user-name-row" data-userid="${u.id}">
+          <span class="avatar" style="width:22px;height:22px;font-size:10px;background:${u.avatarColor}">${initials(u.username)}</span>
+          <span class="name">${escapeHtml(u.username)}</span>
+        </span>`;
+        li.querySelector('.user-name-row').addEventListener('click', () => joinRoom(null, u.id));
+        allUsersListEl.appendChild(li);
+      });
+    } catch (e) {}
+  }
+
+  async function loadGroups() {
+    try {
+      const res = await fetch('/api/groups', { headers: apiHeaders() });
+      const data = await res.json();
+      if (!data.ok) return;
+      renderGroupList(data.groups);
+    } catch (e) {}
+  }
+
+  function renderGroupList(groups) {
+    groupListEl.innerHTML = '';
+    groups.forEach((g) => {
+      const li = document.createElement('li');
+      li.innerHTML = `<span class="user-name-row" data-groupid="${g.id}">
+        <span class="avatar" style="width:22px;height:22px;font-size:10px;background:#8b5cf6">${initials(g.name)}</span>
+        <span class="name">${escapeHtml(g.name)}</span>
+      </span>`;
+      li.querySelector('.user-name-row').addEventListener('click', () => joinRoom(null, null, g.id));
+      groupListEl.appendChild(li);
+    });
+  }
+
+  // ===========================================================================
+  // New Group modal
+  // ===========================================================================
+  const groupCreateModal = $('group-create-modal');
+  const groupNameInput = $('group-name-input');
+  const groupMemberChecklist = $('group-member-checklist');
+
+  newGroupBtn.addEventListener('click', () => {
+    groupNameInput.value = '';
+    groupMemberChecklist.innerHTML = allUsersCache.map((u) => `
+      <label><input type="checkbox" value="${escapeHtml(u.username)}" /> ${escapeHtml(u.username)}</label>
+    `).join('') || '<div style="font-size:12px;color:var(--text-dim);">No other users registered yet.</div>';
+    groupCreateModal.classList.add('show');
+  });
+  $('group-cancel-btn').addEventListener('click', () => groupCreateModal.classList.remove('show'));
+  $('group-create-btn').addEventListener('click', async () => {
+    const name = groupNameInput.value.trim();
+    const memberUsernames = Array.from(groupMemberChecklist.querySelectorAll('input:checked')).map((el) => el.value);
+    if (!name) { showToast('Enter a group name.'); return; }
+    if (!memberUsernames.length) { showToast('Select at least one member.'); return; }
+
+    const res = await fetch('/api/groups', {
+      method: 'POST', headers: apiHeaders(), body: JSON.stringify({ name, memberUsernames }),
+    }).then((r) => r.json());
+    if (!res.ok) { showToast(res.error); return; }
+
+    groupCreateModal.classList.remove('show');
+    loadGroups();
+    joinRoom(null, null, res.group.id);
+  });
+
+  // ===========================================================================
+  // Room joining (rooms, DMs, groups)
+  // ===========================================================================
+  function joinRoom(roomName, targetUserId, groupId) {
+    if (!socket) return;
+    leaveGroupCallIfActive();
+
+    const payload = groupId ? { groupId } : targetUserId ? { targetUserId } : { room: roomName || 'general' };
+    socket.emit('room:join', payload, (res) => {
+      if (!res.ok) return showToast(res.error);
+
+      currentRoom = res.room;
+      currentRoomIsDm = res.isDm;
+      currentRoomIsGroup = res.isGroup;
+      currentDmTarget = res.targetUser;
+      currentGroup = res.group;
+
+      roomTitle.textContent = currentRoomIsDm ? `💬 ${currentDmTarget.username}` : currentRoomIsGroup ? `👥 ${currentGroup.name}` : `#${currentRoom}`;
+      roomLabel.textContent = currentRoomIsDm ? 'Direct message' : currentRoomIsGroup ? 'Private group' : 'Room';
+      roomInput.value = (!currentRoomIsDm && !currentRoomIsGroup) ? currentRoom : '';
+
+      messagesEl.innerHTML = '';
+      allMessages = res.history || [];
+      hasMoreHistory = !!res.hasMore;
+      oldestLoadedTimestamp = allMessages.length ? allMessages[0].timestamp : null;
+      renderLoadMoreButton();
+      allMessages.forEach(appendChatMessage);
+      searchBar.style.display = 'none';
+      searchResultsEl.textContent = '';
+      scrollMessagesToBottom();
+    });
+  }
+
+  roomJoinBtn.addEventListener('click', () => { const name = roomInput.value.trim(); if (name) joinRoom(name); });
+  roomInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') roomJoinBtn.click(); });
+
+  function scrollMessagesToBottom() { messagesEl.scrollTop = messagesEl.scrollHeight; }
+
+  function renderLoadMoreButton() {
+    const existing = $('load-more-btn');
+    if (existing) existing.remove();
+    if (!hasMoreHistory) return;
+    const btn = document.createElement('button');
+    btn.id = 'load-more-btn';
+    btn.textContent = 'Load older messages';
+    btn.addEventListener('click', loadMoreHistory);
+    messagesEl.prepend(btn);
+  }
+
+  function loadMoreHistory() {
+    if (!oldestLoadedTimestamp) return;
+    socket.emit('message:loadMore', { beforeTimestamp: oldestLoadedTimestamp }, (res) => {
+      if (!res.ok) return;
+      hasMoreHistory = res.hasMore;
+      const prevHeight = messagesEl.scrollHeight;
+      const btn = $('load-more-btn');
+      if (btn) btn.remove();
+      res.messages.slice().reverse().forEach((m) => {
+        allMessages.unshift(m);
+        appendChatMessage(m, true);
+      });
+      if (res.messages.length) oldestLoadedTimestamp = res.messages[0].timestamp;
+      renderLoadMoreButton();
+      messagesEl.scrollTop = messagesEl.scrollHeight - prevHeight;
+    });
+  }
+
+  // ===========================================================================
+  // Socket event handlers
+  // ===========================================================================
+  function registerSocketHandlers() {
+    socket.on('connect_error', (err) => {
+      showToast(err.message === 'unauthorized' ? 'Session expired — please log in again.' : 'Connection error.');
+      if (err.message === 'unauthorized') {
+        localStorage.removeItem('chat_token');
+        setTimeout(() => location.reload(), 1500);
+      }
+    });
+
+    socket.on('message:new', (message) => {
+      allMessages.push(message);
+      appendChatMessage(message);
+      if (message.userId !== me.id) {
+        notifyNewMessage(message);
+        socket.emit('message:read', { messageIds: [message.id] });
+      }
+    });
+
+    socket.on('message:reaction-update', ({ messageId, reactions }) => {
+      const msg = allMessages.find((m) => m.id === messageId);
+      if (msg) msg.reactions = reactions;
+      const bar = document.querySelector(`.reaction-bar[data-message-id="${messageId}"]`);
+      if (bar) renderReactionBar(bar, messageId, reactions);
+    });
+
+    socket.on('message:edited', ({ messageId, text }) => {
+      const msg = allMessages.find((m) => m.id === messageId);
+      if (msg) { msg.text = text; msg.edited = true; }
+      const el = document.querySelector(`.msg[data-message-id="${messageId}"] .bubble-text`);
+      if (el) el.innerHTML = renderRichText(text);
+      const meta = document.querySelector(`.msg[data-message-id="${messageId}"] .meta`);
+      if (meta && !meta.querySelector('.edited-tag')) {
+        const tag = document.createElement('span'); tag.className = 'edited-tag'; tag.textContent = '(edited)';
+        meta.appendChild(tag);
+      }
+    });
+
+    socket.on('message:deleted', ({ messageId, forEveryone }) => {
+      const el = document.querySelector(`.msg[data-message-id="${messageId}"]`);
+      if (!el) return;
+      if (forEveryone) {
+        el.classList.add('deleted');
+        const bubble = el.querySelector('.bubble');
+        bubble.innerHTML = '🚫 This message was deleted';
+        const bar = el.querySelector('.reaction-bar'); if (bar) bar.remove();
+        const actions = el.querySelector('.msg-actions'); if (actions) actions.remove();
+        const picker = el.querySelector('.react-picker'); if (picker) picker.remove();
+      } else {
+        el.remove();
+      }
+    });
+
+    socket.on('message:read-update', ({ messageId, readBy }) => {
+      const msg = allMessages.find((m) => m.id === messageId);
+      if (msg) msg.readBy = readBy;
+      const rr = document.querySelector(`.msg[data-message-id="${messageId}"] .read-receipt`);
+      if (rr && msg && msg.userId === me.id) {
+        const otherRead = readBy.some((id) => id !== me.id);
+        rr.textContent = otherRead ? '✓✓' : '✓';
+        rr.classList.toggle('read', otherRead);
+      }
+    });
+
+    socket.on('system:message', (payload) => appendSystemMessage(payload.text));
+
+    socket.on('room:users', (userList) => {
+      userCountEl.textContent = userList.length;
+      userListEl.innerHTML = '';
+      userList.forEach((u) => {
+        if (u.userId === me.id) return;
+        const li = document.createElement('li');
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'user-name-row';
+        nameSpan.innerHTML = `<span class="dot"></span><span class="name">${escapeHtml(u.username)}</span>`;
+        const btnGroup = document.createElement('span');
+        btnGroup.className = 'call-btns';
+        const audioBtn = document.createElement('button');
+        audioBtn.className = 'call-btn'; audioBtn.title = `Audio call ${u.username}`; audioBtn.textContent = '📞';
+        audioBtn.addEventListener('click', () => startCall(u.id, u.username, 'audio'));
+        const videoBtn = document.createElement('button');
+        videoBtn.className = 'call-btn'; videoBtn.title = `Video call ${u.username}`; videoBtn.textContent = '🎥';
+        videoBtn.addEventListener('click', () => startCall(u.id, u.username, 'video'));
+        btnGroup.appendChild(audioBtn); btnGroup.appendChild(videoBtn);
+        li.appendChild(nameSpan); li.appendChild(btnGroup);
+        userListEl.appendChild(li);
+      });
+    });
+
+    socket.on('typing:update', ({ username, isTyping }) => {
+      typingIndicator.textContent = isTyping ? `${username} is typing...` : '';
+    });
+
+    socket.on('group:added', ({ group }) => {
+      showToast(`You were added to group "${group.name}"`);
+      loadGroups();
+    });
+
+    socket.on('status:new', (status) => { if (status.userId !== me.id) loadStatusBar(); });
+    socket.on('status:viewed', ({ viewerUsername }) => { /* live viewer count updates handled on open */ });
+
+    socket.on('feed:new', (post) => {
+      if ($('view-feed').classList.contains('active')) prependFeedPost(post);
+    });
+    socket.on('feed:like-update', ({ postId, likes }) => updatePostLikesUI(postId, likes));
+    socket.on('feed:comment-new', ({ postId, comment }) => appendCommentUI(postId, comment));
+
+    registerCallHandlers();
+    registerGroupCallHandlers();
+  }
+
+  // ===========================================================================
+  // Messages: render, attachments, reactions, edit/delete, read receipts
+  // ===========================================================================
+  function appendChatMessage(message, prepend) {
+    if (message.deletedForEveryone) return; // don't render fully-deleted messages from history
+    const div = document.createElement('div');
+    const isOwn = message.userId === me.id;
+    div.className = 'msg' + (isOwn ? ' own' : '');
+    div.dataset.messageId = message.id;
+    const time = new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    let bodyHtml = '';
+    if (message.text) bodyHtml += `<div class="bubble-text">${renderRichText(message.text)}</div>`;
+    if (message.attachment) bodyHtml += renderAttachment(message.attachment);
+
+    const readReceiptHtml = isOwn
+      ? `<span class="read-receipt${(message.readBy || []).some((id) => id !== me.id) ? ' read' : ''}">${(message.readBy || []).some((id) => id !== me.id) ? '✓✓' : '✓'}</span>`
+      : '';
+    const editedTag = message.edited ? '<span class="edited-tag">(edited)</span>' : '';
+
+    div.innerHTML = `
+      <div class="meta">${escapeHtml(message.username)} · ${time}${editedTag}${readReceiptHtml}</div>
+      <div class="bubble">${bodyHtml}</div>
+      <div class="msg-actions">
+        ${isOwn ? `<button class="edit-btn" title="Edit">✏️</button><button class="delete-everyone-btn" title="Delete for everyone">🗑️</button>` : ''}
+        <button class="delete-me-btn" title="Delete for me">🙈</button>
+      </div>
+      <div class="react-picker" data-message-id="${message.id}">
+        ${QUICK_REACTIONS.map((e) => `<button data-emoji="${e}">${e}</button>`).join('')}
+      </div>
+      <div class="reaction-bar" data-message-id="${message.id}"></div>
+      <button class="react-toggle-btn" style="font-size:11px;background:transparent;border:none;color:var(--text-dim);cursor:pointer;">😀</button>
+    `;
+
+    div.querySelector('.react-toggle-btn').addEventListener('click', () => {
+      div.querySelector('.react-picker').classList.toggle('show');
+    });
+    div.querySelectorAll('.react-picker button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        socket.emit('message:react', { messageId: message.id, emoji: btn.dataset.emoji }, (res) => { if (!res.ok) showToast(res.error); });
+        div.querySelector('.react-picker').classList.remove('show');
+      });
+    });
+
+    if (isOwn) {
+      div.querySelector('.edit-btn').addEventListener('click', () => startEditMessage(div, message));
+      div.querySelector('.delete-everyone-btn').addEventListener('click', () => {
+        if (!confirm('Delete this message for everyone?')) return;
+        socket.emit('message:delete', { messageId: message.id, forEveryone: true }, (res) => { if (!res.ok) showToast(res.error); });
+      });
+    }
+    div.querySelector('.delete-me-btn').addEventListener('click', () => {
+      socket.emit('message:delete', { messageId: message.id, forEveryone: false }, (res) => {
+        if (!res.ok) return showToast(res.error);
+        div.remove();
+      });
+    });
+
+    renderReactionBar(div.querySelector('.reaction-bar'), message.id, message.reactions || {});
+
+    if (prepend) messagesEl.insertBefore(div, messagesEl.children[1] || null);
+    else { messagesEl.appendChild(div); scrollMessagesToBottom(); }
+  }
+
+  function startEditMessage(div, message) {
+    const bubble = div.querySelector('.bubble');
+    const original = bubble.innerHTML;
+    bubble.innerHTML = `<div class="edit-input-row">
+      <input type="text" class="edit-input" value="${escapeHtml(message.text || '')}" maxlength="1000" />
+      <button class="btn-primary save-edit-btn" style="background:var(--accent);color:white;">Save</button>
+      <button class="btn-secondary cancel-edit-btn" style="background:var(--panel-light);color:var(--text);">Cancel</button>
+    </div>`;
+    const input = bubble.querySelector('.edit-input');
+    input.focus();
+    bubble.querySelector('.cancel-edit-btn').addEventListener('click', () => { bubble.innerHTML = original; });
+    bubble.querySelector('.save-edit-btn').addEventListener('click', () => {
+      const newText = input.value.trim();
+      if (!newText) return showToast('Message cannot be empty.');
+      socket.emit('message:edit', { messageId: message.id, text: newText }, (res) => {
+        if (!res.ok) return showToast(res.error);
+      });
+    });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') bubble.querySelector('.save-edit-btn').click(); });
+  }
+
+  function renderAttachment(att) {
+    const isImage = att.mimetype && att.mimetype.startsWith('image/');
+    if (isImage) return `<img src="${att.url}" alt="${escapeHtml(att.filename)}" onclick="window.open('${att.url}','_blank')" />`;
+    const icon = att.mimetype && att.mimetype.startsWith('audio/') ? '🎵' : att.mimetype === 'application/pdf' ? '📄' : '📁';
+    return `<a class="file-chip" href="${att.url}" download="${escapeHtml(att.filename)}" target="_blank">
+      <span class="file-icon">${icon}</span>
+      <span class="file-info"><div class="fname">${escapeHtml(att.filename)}</div><div>${formatFileSize(att.size)}</div></span>
+    </a>`;
+  }
+
+  function renderReactionBar(barEl, messageId, reactions) {
+    barEl.innerHTML = '';
+    Object.entries(reactions).forEach(([emoji, userIds]) => {
+      if (!userIds.length) return;
+      const chip = document.createElement('span');
+      chip.className = 'reaction-chip' + (userIds.includes(me.id) ? ' mine' : '');
+      chip.innerHTML = `${emoji} <span>${userIds.length}</span>`;
+      chip.addEventListener('click', () => {
+        socket.emit('message:react', { messageId, emoji }, (res) => { if (!res.ok) showToast(res.error); });
+      });
+      barEl.appendChild(chip);
+    });
+  }
+
+  function appendSystemMessage(text) {
+    const div = document.createElement('div');
+    div.className = 'msg system';
+    div.textContent = text;
+    messagesEl.appendChild(div);
+    scrollMessagesToBottom();
+  }
+
+  // ===========================================================================
+  // Attachments (file/image picker) — shared upload helper
+  // ===========================================================================
+  async function uploadFile(file) {
+    if (file.size > 10 * 1024 * 1024) { showToast('File too large (max 10MB).'); return null; }
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetch('/api/upload', { method: 'POST', headers: { 'x-auth-token': authToken }, body: formData }).then((r) => r.json());
+    if (!res.ok) { showToast(res.error); return null; }
+    return res.file;
+  }
+
+  fileBtn.addEventListener('click', () => fileInput.click());
+  fileInput.addEventListener('change', async () => {
+    const file = fileInput.files[0];
+    if (!file) return;
+    showToast('Uploading...', 1500);
+    const uploaded = await uploadFile(file);
+    if (!uploaded) { fileInput.value = ''; return; }
+    pendingAttachment = uploaded;
+    attachmentPreviewName.textContent = `${uploaded.filename} (${formatFileSize(uploaded.size)})`;
+    if (uploaded.mimetype.startsWith('image/')) { attachmentPreviewImg.src = uploaded.url; attachmentPreviewImg.style.display = 'block'; }
+    else attachmentPreviewImg.style.display = 'none';
+    attachmentPreviewBar.style.display = 'flex';
+  });
+  attachmentCancelBtn.addEventListener('click', () => {
+    pendingAttachment = null; fileInput.value = ''; attachmentPreviewBar.style.display = 'none';
+  });
+
+  chatForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = messageInput.value.trim();
+    if (!text && !pendingAttachment) return;
+    socket.emit('message:send', { text, attachment: pendingAttachment }, (res) => { if (!res.ok) showToast(res.error); });
+    messageInput.value = '';
+    pendingAttachment = null; fileInput.value = ''; attachmentPreviewBar.style.display = 'none';
+    socket.emit('typing:stop');
+  });
+  messageInput.addEventListener('input', () => {
+    socket.emit('typing:start');
+    clearTimeout(typingTimeout);
+    typingTimeout = setTimeout(() => socket.emit('typing:stop'), 1500);
+  });
+
+  // ===========================================================================
+  // Search
+  // ===========================================================================
+  searchToggleBtn.addEventListener('click', () => {
+    searchBar.style.display = searchBar.style.display === 'flex' ? 'none' : 'flex';
+    if (searchBar.style.display === 'flex') searchInput.focus();
+  });
+  searchCloseBtn.addEventListener('click', () => { searchBar.style.display = 'none'; searchResultsEl.textContent = ''; });
+  searchInput.addEventListener('input', () => {
+    clearTimeout(searchInput._t);
+    searchInput._t = setTimeout(() => {
+      const q = searchInput.value.trim();
+      if (!q) { searchResultsEl.textContent = ''; return; }
+      socket.emit('message:search', { query: q }, (res) => {
+        if (!res.ok) return;
+        searchResultsEl.textContent = res.results.length
+          ? `${res.results.length} match(es): ` + res.results.map((m) => `${m.username}: "${m.text.slice(0, 40)}"`).join(' | ')
+          : 'No matches found.';
+      });
+    }, 300);
+  });
+
+  // ===========================================================================
+  // Status / Stories
+  // ===========================================================================
+  const statusBar = $('status-bar');
+  const statusCreateModal = $('status-create-modal');
+  const statusTextInput = $('status-text-input');
+  const statusFileInput = $('status-file-input');
+  let pendingStatusImage = null;
+
+  function loadStatusBar() {
+    socket.emit('status:list', (res) => {
+      if (!res.ok) return;
+      statusBar.innerHTML = '';
+
+      const addWrap = document.createElement('div');
+      addWrap.className = 'status-circle-wrap';
+      addWrap.innerHTML = `<div class="status-circle add-new">+</div><div class="status-circle-label">Add Status</div>`;
+      addWrap.addEventListener('click', () => {
+        statusTextInput.value = ''; pendingStatusImage = null; statusFileInput.value = '';
+        statusCreateModal.classList.add('show');
+      });
+      statusBar.appendChild(addWrap);
+
+      res.statusGroups.forEach((group) => {
+        const wrap = document.createElement('div');
+        wrap.className = 'status-circle-wrap';
+        wrap.innerHTML = `<div class="status-circle" style="background:${group.avatarColor}">${initials(group.username)}</div>
+          <div class="status-circle-label">${group.userId === me.id ? 'You' : escapeHtml(group.username)}</div>`;
+        wrap.addEventListener('click', () => openStatusViewer(group));
+        statusBar.appendChild(wrap);
+      });
+    });
+  }
+
+  $('status-image-btn').addEventListener('click', () => statusFileInput.click());
+  statusFileInput.addEventListener('change', async () => {
+    const file = statusFileInput.files[0];
+    if (!file) return;
+    showToast('Uploading...', 1500);
+    const uploaded = await uploadFile(file);
+    if (uploaded) { pendingStatusImage = uploaded; showToast('Image ready — click "Post Status".', 2000); }
+  });
+  $('status-cancel-btn').addEventListener('click', () => statusCreateModal.classList.remove('show'));
+  $('status-post-btn').addEventListener('click', () => {
+    if (pendingStatusImage) {
+      socket.emit('status:create', { type: 'image', url: pendingStatusImage.url }, (res) => {
+        if (!res.ok) return showToast(res.error);
+        statusCreateModal.classList.remove('show'); loadStatusBar();
+      });
+    } else {
+      const text = statusTextInput.value.trim();
+      if (!text) return showToast('Write something or choose an image.');
+      socket.emit('status:create', { type: 'text', content: text }, (res) => {
+        if (!res.ok) return showToast(res.error);
+        statusCreateModal.classList.remove('show'); loadStatusBar();
+      });
+    }
+  });
+
+  const statusViewer = $('status-viewer');
+  const statusProgressRow = $('status-progress-row');
+  const statusContentBox = $('status-content-box');
+  const statusViewerAvatar = $('status-viewer-avatar');
+  const statusViewerUsername = $('status-viewer-username');
+  const statusViewerTime = $('status-viewer-time');
+  const statusViewersLabel = $('status-viewers-label');
+  let statusViewerTimer = null;
+  let statusViewerIndex = 0;
+  let statusViewerGroup = null;
+
+  function openStatusViewer(group) {
+    statusViewerGroup = group;
+    statusViewerIndex = 0;
+    statusViewer.classList.add('show');
+    statusViewerAvatar.style.background = group.avatarColor;
+    statusViewerAvatar.textContent = initials(group.username);
+    statusViewerUsername.textContent = group.username;
+
+    statusProgressRow.innerHTML = group.items.map(() => `<div class="status-progress-seg"><div class="status-progress-fill"></div></div>`).join('');
+    showStatusItem(0);
+  }
+
+  function showStatusItem(index) {
+    clearTimeout(statusViewerTimer);
+    const items = statusViewerGroup.items;
+    if (index < 0) { closeStatusViewer(); return; }
+    if (index >= items.length) { closeStatusViewer(); return; }
+    statusViewerIndex = index;
+    const item = items[index];
+
+    statusViewerTime.textContent = timeAgo(item.createdAt);
+    statusContentBox.innerHTML = item.type === 'image'
+      ? `<img src="${item.url}" alt="status" />`
+      : `<div style="background:${statusViewerGroup.avatarColor};width:100%;height:100%;display:flex;align-items:center;justify-content:center;padding:20px;border-radius:14px;">${escapeHtml(item.content)}</div>`;
+
+    document.querySelectorAll('.status-progress-fill').forEach((f, i) => {
+      f.style.transition = 'none'; f.style.width = i < index ? '100%' : '0%';
+    });
+
+    socket.emit('status:view', { statusId: item.id });
+
+    if (statusViewerGroup.userId === me.id) {
+      const others = (item.viewedBy || []).length;
+      statusViewersLabel.textContent = others ? `👁 Seen by ${others}` : 'No views yet';
+    } else {
+      statusViewersLabel.textContent = '';
+    }
+
+    requestAnimationFrame(() => {
+      const fill = document.querySelectorAll('.status-progress-fill')[index];
+      if (fill) { fill.style.transition = 'width 5s linear'; fill.style.width = '100%'; }
+    });
+    statusViewerTimer = setTimeout(() => showStatusItem(index + 1), 5000);
+  }
+
+  function closeStatusViewer() {
+    clearTimeout(statusViewerTimer);
+    statusViewer.classList.remove('show');
+    loadStatusBar();
+  }
+  $('status-viewer-close').addEventListener('click', closeStatusViewer);
+  statusContentBox.addEventListener('click', (e) => {
+    const rect = statusContentBox.getBoundingClientRect();
+    const clickX = e.clientX - rect.left;
+    if (clickX < rect.width / 2) showStatusItem(statusViewerIndex - 1);
+    else showStatusItem(statusViewerIndex + 1);
+  });
+
+  // ===========================================================================
+  // Feed (Facebook-style, infinite scroll)
+  // ===========================================================================
+  const feedPostsEl = $('feed-posts');
+  const feedTextInput = $('feed-text-input');
+  const feedFileBtn = $('feed-file-btn');
+  const feedFileInput = $('feed-file-input');
+  const feedPostBtn = $('feed-post-btn');
+  const feedSentinel = $('feed-sentinel');
+  const feedLoadingEl = $('feed-loading');
+  let feedPosts = [];
+  let feedHasMore = true;
+  let feedLoading = false;
+  let pendingFeedImage = null;
+
+  feedFileBtn.addEventListener('click', () => feedFileInput.click());
+  feedFileInput.addEventListener('change', async () => {
+    const file = feedFileInput.files[0];
+    if (!file) return;
+    showToast('Uploading...', 1500);
+    const uploaded = await uploadFile(file);
+    if (uploaded) { pendingFeedImage = uploaded; showToast('Image attached to your post.', 2000); }
+  });
+
+  feedPostBtn.addEventListener('click', () => {
+    const text = feedTextInput.value.trim();
+    if (!text && !pendingFeedImage) return showToast('Write something or add a photo.');
+    socket.emit('feed:create', { text, attachment: pendingFeedImage }, (res) => {
+      if (!res.ok) return showToast(res.error);
+      feedTextInput.value = ''; pendingFeedImage = null; feedFileInput.value = '';
+      prependFeedPost(res.post);
+    });
+  });
+
+  function loadFeedPage(reset) {
+    if (feedLoading || (!feedHasMore && !reset)) return;
+    feedLoading = true;
+    feedLoadingEl.style.display = 'block';
+    const beforeTimestamp = reset ? null : (feedPosts.length ? feedPosts[feedPosts.length - 1].createdAt : null);
+    if (reset) { feedPosts = []; feedPostsEl.innerHTML = ''; feedHasMore = true; }
+
+    socket.emit('feed:load', { beforeTimestamp }, (res) => {
+      feedLoading = false;
+      feedLoadingEl.style.display = 'none';
+      if (!res.ok) return;
+      feedHasMore = res.hasMore;
+      res.posts.forEach((p) => { feedPosts.push(p); feedPostsEl.appendChild(renderPostCard(p)); });
+    });
+  }
+
+  const feedObserver = new IntersectionObserver((entries) => {
+    if (entries[0].isIntersecting) loadFeedPage(false);
+  });
+  feedObserver.observe(feedSentinel);
+
+  function prependFeedPost(post) {
+    feedPosts.unshift(post);
+    feedPostsEl.insertBefore(renderPostCard(post), feedPostsEl.firstChild);
+  }
+
+  function renderPostCard(post) {
+    const card = document.createElement('div');
+    card.className = 'post-card';
+    card.dataset.postId = post.id;
+    const liked = (post.likes || []).includes(me.id);
+
+    card.innerHTML = `
+      <div class="post-header">
+        <div class="avatar" style="background:${post.avatarColor}">${initials(post.username)}</div>
+        <div><div class="name">${escapeHtml(post.username)}</div><div class="time">${timeAgo(post.createdAt)}</div></div>
+      </div>
+      ${post.text ? `<div class="post-text">${renderRichText(post.text)}</div>` : ''}
+      ${post.attachment ? `<img class="post-image" src="${post.attachment.url}" alt="post image" />` : ''}
+      <div class="post-actions">
+        <button class="like-btn ${liked ? 'liked' : ''}">❤️ <span class="like-count">${(post.likes || []).length}</span></button>
+        <button class="comment-toggle-btn">💬 <span class="comment-count">${(post.comments || []).length}</span></button>
+      </div>
+      <div class="post-comments" style="display:none;">
+        ${(post.comments || []).map((c) => `<div class="post-comment"><span class="cname">${escapeHtml(c.username)}</span>${escapeHtml(c.text)}</div>`).join('')}
+        <div class="post-comment-form"><input type="text" placeholder="Write a comment..." maxlength="500" /><button class="icon-btn" style="width:auto;padding:0 10px;">Send</button></div>
+      </div>
+    `;
+
+    card.querySelector('.like-btn').addEventListener('click', () => {
+      socket.emit('feed:like', { postId: post.id }, (res) => { if (!res.ok) showToast(res.error); });
+    });
+    const commentsBox = card.querySelector('.post-comments');
+    card.querySelector('.comment-toggle-btn').addEventListener('click', () => {
+      commentsBox.style.display = commentsBox.style.display === 'none' ? 'flex' : 'none';
+      commentsBox.style.flexDirection = 'column';
+    });
+    const commentInput = card.querySelector('.post-comment-form input');
+    const sendCommentBtn = card.querySelector('.post-comment-form button');
+    function submitComment() {
+      const text = commentInput.value.trim();
+      if (!text) return;
+      socket.emit('feed:comment', { postId: post.id, text }, (res) => { if (!res.ok) showToast(res.error); });
+      commentInput.value = '';
+    }
+    sendCommentBtn.addEventListener('click', submitComment);
+    commentInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') submitComment(); });
+
+    return card;
+  }
+
+  function updatePostLikesUI(postId, likes) {
+    const card = feedPostsEl.querySelector(`.post-card[data-post-id="${postId}"]`);
+    if (!card) return;
+    card.querySelector('.like-count').textContent = likes.length;
+    card.querySelector('.like-btn').classList.toggle('liked', likes.includes(me.id));
+    const p = feedPosts.find((x) => x.id === postId); if (p) p.likes = likes;
+  }
+  function appendCommentUI(postId, comment) {
+    const card = feedPostsEl.querySelector(`.post-card[data-post-id="${postId}"]`);
+    if (!card) return;
+    const commentsBox = card.querySelector('.post-comments');
+    const div = document.createElement('div');
+    div.className = 'post-comment';
+    div.innerHTML = `<span class="cname">${escapeHtml(comment.username)}</span>${escapeHtml(comment.text)}`;
+    commentsBox.insertBefore(div, commentsBox.querySelector('.post-comment-form'));
+    card.querySelector('.comment-count').textContent = parseInt(card.querySelector('.comment-count').textContent) + 1;
+  }
+
+  // ===========================================================================
+  // WebRTC — 1-to-1 calling (with screen share + experimental background blur)
+  // ===========================================================================
+  const ICE_SERVERS = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }] };
+
+  const callModal = $('call-modal');
+  const incomingCallName = $('incoming-call-name');
+  const incomingCallType = $('incoming-call-type');
+  const callAcceptBtn = $('call-accept-btn');
+  const callRejectBtn = $('call-reject-btn');
+  const callScreen = $('call-screen');
+  const localVideo = $('local-video');
+  const remoteVideo = $('remote-video');
+  const callStatusLabel = $('call-status-label');
+  const toggleMicBtn = $('toggle-mic-btn');
+  const toggleCamBtn = $('toggle-cam-btn');
+  const toggleScreenshareBtn = $('toggle-screenshare-btn');
+  const toggleBlurBtn = $('toggle-blur-btn');
+  const hangupBtn = $('hangup-btn');
+
+  let peerConnection = null;
+  let localStream = null;
+  let cameraTrack = null; // kept so we can revert after screen share / blur
+  let callPartnerId = null;
+  let callPartnerName = '';
+  let currentCallType = 'video';
+  let micEnabled = true;
+  let camEnabled = true;
+  let isScreenSharing = false;
+  let isBlurEnabled = false;
+
+  function startCall(targetSocketId, targetUsername, callType) {
+    if (peerConnection || groupCallActive) { showToast('You are already in a call.'); return; }
+    callPartnerId = targetSocketId; callPartnerName = targetUsername; currentCallType = callType;
+    socket.emit('call:invite', { toSocketId: targetSocketId, callType });
+    callStatusLabel.textContent = `Calling ${targetUsername}...`;
+    openCallScreen(callType);
+  }
+
+  function registerCallHandlers() {
+    socket.on('call:incoming', ({ fromSocketId, fromUsername, callType }) => {
+      if (peerConnection || groupCallActive) { socket.emit('call:reject', { toSocketId: fromSocketId }); return; }
+      callPartnerId = fromSocketId; callPartnerName = fromUsername; currentCallType = callType;
+      incomingCallName.textContent = fromUsername;
+      incomingCallType.textContent = `Incoming ${callType} call...`;
+      callModal.style.display = 'flex';
+    });
+    socket.on('call:accepted', async ({ fromSocketId }) => {
+      if (fromSocketId !== callPartnerId) return;
+      callStatusLabel.textContent = `Connected to ${callPartnerName}`;
+      await createPeerConnection();
+      const offer = await peerConnection.createOffer();
+      await peerConnection.setLocalDescription(offer);
+      socket.emit('call:signal', { toSocketId: callPartnerId, signal: { type: 'offer', sdp: offer } });
+    });
+    socket.on('call:rejected', ({ fromSocketId }) => {
+      if (fromSocketId !== callPartnerId) return;
+      showToast(`${callPartnerName} declined the call.`);
+      endCall(false);
+    });
+    socket.on('call:signal', async ({ fromSocketId, signal }) => {
+      if (fromSocketId !== callPartnerId) return;
+      if (signal.type === 'offer') {
+        await createPeerConnection();
+        await peerConnection.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+        const answer = await peerConnection.createAnswer();
+        await peerConnection.setLocalDescription(answer);
+        socket.emit('call:signal', { toSocketId: callPartnerId, signal: { type: 'answer', sdp: answer } });
+        callStatusLabel.textContent = `Connected to ${callPartnerName}`;
+      } else if (signal.type === 'answer') {
+        await peerConnection.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+      } else if (signal.type === 'ice-candidate' && signal.candidate) {
+        try { await peerConnection.addIceCandidate(new RTCIceCandidate(signal.candidate)); } catch (e) {}
+      }
+    });
+    socket.on('call:ended', ({ fromSocketId }) => {
+      if (fromSocketId !== callPartnerId) return;
+      if (peerConnection) showToast(`Call with ${callPartnerName} ended.`);
+      endCall(false);
+    });
+  }
+
+  callAcceptBtn.addEventListener('click', async () => {
+    callModal.style.display = 'none';
+    socket.emit('call:accept', { toSocketId: callPartnerId });
+    await openCallScreen(currentCallType);
+  });
+  callRejectBtn.addEventListener('click', () => {
+    callModal.style.display = 'none';
+    socket.emit('call:reject', { toSocketId: callPartnerId });
+    resetCallState();
+  });
+
+  async function openCallScreen(callType) {
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: callType === 'video' });
+      cameraTrack = localStream.getVideoTracks()[0] || null;
+      localVideo.srcObject = localStream;
+      callScreen.style.display = 'flex';
+      toggleCamBtn.style.display = callType === 'video' ? 'flex' : 'none';
+      toggleScreenshareBtn.style.display = callType === 'video' ? 'flex' : 'none';
+      toggleBlurBtn.style.display = callType === 'video' ? 'flex' : 'none';
+    } catch (err) {
+      showToast('Could not access camera/microphone. Check browser permissions.');
+      resetCallState();
+    }
+  }
+
+  async function createPeerConnection() {
+    peerConnection = new RTCPeerConnection(ICE_SERVERS);
+    localStream.getTracks().forEach((track) => peerConnection.addTrack(track, localStream));
+    peerConnection.ontrack = (event) => { remoteVideo.srcObject = event.streams[0]; };
+    peerConnection.onicecandidate = (event) => {
+      if (event.candidate) socket.emit('call:signal', { toSocketId: callPartnerId, signal: { type: 'ice-candidate', candidate: event.candidate } });
+    };
+    peerConnection.onconnectionstatechange = () => {
+      if (['disconnected', 'failed', 'closed'].includes(peerConnection.connectionState)) endCall(false);
+    };
+  }
+
+  toggleMicBtn.addEventListener('click', () => {
+    if (!localStream) return;
+    micEnabled = !micEnabled;
+    localStream.getAudioTracks().forEach((t) => (t.enabled = micEnabled));
+    toggleMicBtn.textContent = micEnabled ? '🎤' : '🔇';
+    toggleMicBtn.classList.toggle('active-off', !micEnabled);
+  });
+  toggleCamBtn.addEventListener('click', () => {
+    if (!localStream) return;
+    camEnabled = !camEnabled;
+    localStream.getVideoTracks().forEach((t) => (t.enabled = camEnabled));
+    toggleCamBtn.textContent = camEnabled ? '🎥' : '📷';
+    toggleCamBtn.classList.toggle('active-off', !camEnabled);
+  });
+  hangupBtn.addEventListener('click', () => endCall(true));
+
+  // --- Screen sharing (1-1) ---
+  toggleScreenshareBtn.addEventListener('click', async () => {
+    if (!peerConnection) return showToast('Screen sharing is available once the call is connected.');
+    if (!isScreenSharing) {
+      try {
+        const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+        const screenTrack = screenStream.getVideoTracks()[0];
+        const sender = peerConnection.getSenders().find((s) => s.track && s.track.kind === 'video');
+        if (sender) await sender.replaceTrack(screenTrack);
+        localVideo.srcObject = screenStream;
+        isScreenSharing = true;
+        toggleScreenshareBtn.classList.add('active-on');
+        screenTrack.onended = () => stopScreenShare(); // user clicked the browser's native "Stop sharing"
+      } catch (err) {
+        showToast('Screen sharing was cancelled or is not available.');
+      }
+    } else {
+      stopScreenShare();
+    }
+  });
+  async function stopScreenShare() {
+    if (!isScreenSharing || !cameraTrack) return;
+    const sender = peerConnection.getSenders().find((s) => s.track && s.track.kind === 'video');
+    if (sender) await sender.replaceTrack(cameraTrack);
+    localVideo.srcObject = localStream;
+    isScreenSharing = false;
+    toggleScreenshareBtn.classList.remove('active-on');
+  }
+
+  // --- Experimental background blur (1-1) ---
+  toggleBlurBtn.addEventListener('click', async () => {
+    if (!peerConnection) return showToast('Background blur is available once the call is connected.');
+    if (!isBlurEnabled) {
+      showToast('Loading background blur (experimental, may take a moment)...', 4000);
+      const blurredTrack = await startBackgroundBlur(cameraTrack, localStream);
+      if (!blurredTrack) return;
+      const sender = peerConnection.getSenders().find((s) => s.track && s.track.kind === 'video');
+      if (sender) await sender.replaceTrack(blurredTrack);
+      isBlurEnabled = true;
+      toggleBlurBtn.classList.add('active-on');
+    } else {
+      stopBackgroundBlur();
+      const sender = peerConnection.getSenders().find((s) => s.track && s.track.kind === 'video');
+      if (sender && cameraTrack) await sender.replaceTrack(cameraTrack);
+      isBlurEnabled = false;
+      toggleBlurBtn.classList.remove('active-on');
+    }
+  });
+
+  function endCall(notifyPeer) {
+    if (notifyPeer && callPartnerId) socket.emit('call:end', { toSocketId: callPartnerId });
+    resetCallState();
+  }
+  function resetCallState() {
+    stopBackgroundBlur();
+    if (peerConnection) { peerConnection.close(); peerConnection = null; }
+    if (localStream) { localStream.getTracks().forEach((t) => t.stop()); localStream = null; }
+    cameraTrack = null;
+    localVideo.srcObject = null; remoteVideo.srcObject = null;
+    callScreen.style.display = 'none'; callModal.style.display = 'none';
+    callPartnerId = null; callPartnerName = '';
+    micEnabled = true; camEnabled = true; isScreenSharing = false; isBlurEnabled = false;
+    toggleMicBtn.textContent = '🎤'; toggleCamBtn.textContent = '🎥';
+    toggleMicBtn.classList.remove('active-off'); toggleCamBtn.classList.remove('active-off');
+    toggleScreenshareBtn.classList.remove('active-on'); toggleBlurBtn.classList.remove('active-on');
+  }
+
+  // ===========================================================================
+  // WebRTC — Group calling (mesh) — with screen share + background blur
+  // ===========================================================================
+  const groupCallScreen = $('group-call-screen');
+  const groupVideoGrid = $('group-video-grid');
+  const groupCallStatusLabel = $('group-call-status-label');
+  const groupToggleMicBtn = $('group-toggle-mic-btn');
+  const groupToggleCamBtn = $('group-toggle-cam-btn');
+  const groupToggleScreenshareBtn = $('group-toggle-screenshare-btn');
+  const groupToggleBlurBtn = $('group-toggle-blur-btn');
+  const groupHangupBtn = $('group-hangup-btn');
+
+  let groupCallActive = false;
+  let groupLocalStream = null;
+  let groupCameraTrack = null;
+  let groupMicEnabled = true;
+  let groupCamEnabled = true;
+  let groupIsScreenSharing = false;
+  let groupIsBlurEnabled = false;
+  const groupPeers = new Map();
+
+  groupCallBtn.addEventListener('click', async () => {
+    if (peerConnection) { showToast('End your current call first.'); return; }
+    if (groupCallActive) { showToast('Already in a group call.'); return; }
+    if (currentRoomIsDm) { showToast('Group calls are only available in rooms and groups, not DMs.'); return; }
+
+    try {
+      groupLocalStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: true });
+      groupCameraTrack = groupLocalStream.getVideoTracks()[0] || null;
+    } catch (err) { showToast('Could not access camera/microphone.'); return; }
+
+    groupCallActive = true;
+    groupCallScreen.style.display = 'flex';
+    addGroupVideoTile('local', 'You', groupLocalStream, true);
+
+    socket.emit('callroom:join', (res) => {
+      if (!res.ok) { showToast(res.error); leaveGroupCallIfActive(); return; }
+      res.existingParticipants.forEach((p) => connectToGroupPeer(p.socketId, p.username, true));
+      updateGroupStatusLabel();
+    });
+  });
+
+  function registerGroupCallHandlers() {
+    socket.on('callroom:new-peer', ({ socketId, username }) => {
+      if (!groupCallActive) return;
+      connectToGroupPeer(socketId, username, false);
+      updateGroupStatusLabel();
+    });
+    socket.on('callroom:signal', async ({ fromSocketId, signal }) => {
+      if (!groupCallActive) return;
+      let entry = groupPeers.get(fromSocketId);
+      if (!entry) entry = connectToGroupPeer(fromSocketId, 'Participant', false);
+      if (signal.type === 'offer') {
+        await entry.pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+        const answer = await entry.pc.createAnswer();
+        await entry.pc.setLocalDescription(answer);
+        socket.emit('callroom:signal', { toSocketId: fromSocketId, signal: { type: 'answer', sdp: answer } });
+      } else if (signal.type === 'answer') {
+        await entry.pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+      } else if (signal.type === 'ice-candidate' && signal.candidate) {
+        try { await entry.pc.addIceCandidate(new RTCIceCandidate(signal.candidate)); } catch (e) {}
+      }
+    });
+    socket.on('callroom:peer-left', ({ socketId }) => { removeGroupPeer(socketId); updateGroupStatusLabel(); });
+  }
+
+  function connectToGroupPeer(socketId, username, isInitiator) {
+    if (groupPeers.has(socketId)) return groupPeers.get(socketId);
+    const pc = new RTCPeerConnection(ICE_SERVERS);
+    groupLocalStream.getTracks().forEach((track) => pc.addTrack(track, groupLocalStream));
+    const videoEl = addGroupVideoTile(socketId, username, null, false);
+    pc.ontrack = (event) => { videoEl.srcObject = event.streams[0]; };
+    pc.onicecandidate = (event) => {
+      if (event.candidate) socket.emit('callroom:signal', { toSocketId: socketId, signal: { type: 'ice-candidate', candidate: event.candidate } });
+    };
+    pc.onconnectionstatechange = () => { if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) removeGroupPeer(socketId); };
+    const entry = { pc, videoEl };
+    groupPeers.set(socketId, entry);
+    if (isInitiator) {
+      (async () => {
+        const offer = await pc.createOffer();
+        await pc.setLocalDescription(offer);
+        socket.emit('callroom:signal', { toSocketId: socketId, signal: { type: 'offer', sdp: offer } });
+      })();
+    }
+    return entry;
+  }
+
+  function addGroupVideoTile(id, label, stream, muted) {
+    const tile = document.createElement('div');
+    tile.className = 'group-video-tile';
+    tile.dataset.peerId = id;
+    const video = document.createElement('video');
+    video.autoplay = true; video.playsInline = true;
+    if (muted) video.muted = true;
+    if (stream) video.srcObject = stream;
+    const labelEl = document.createElement('div');
+    labelEl.className = 'tile-label'; labelEl.textContent = label;
+    tile.appendChild(video); tile.appendChild(labelEl);
+    groupVideoGrid.appendChild(tile);
+    return video;
+  }
+  function removeGroupPeer(socketId) {
+    const entry = groupPeers.get(socketId);
+    if (entry) { entry.pc.close(); groupPeers.delete(socketId); }
+    const tile = groupVideoGrid.querySelector(`[data-peer-id="${socketId}"]`);
+    if (tile) tile.remove();
+  }
+  function updateGroupStatusLabel() { groupCallStatusLabel.textContent = `Group call — ${groupPeers.size + 1} participant(s)`; }
+
+  groupToggleMicBtn.addEventListener('click', () => {
+    if (!groupLocalStream) return;
+    groupMicEnabled = !groupMicEnabled;
+    groupLocalStream.getAudioTracks().forEach((t) => (t.enabled = groupMicEnabled));
+    groupToggleMicBtn.textContent = groupMicEnabled ? '🎤' : '🔇';
+    groupToggleMicBtn.classList.toggle('active-off', !groupMicEnabled);
+  });
+  groupToggleCamBtn.addEventListener('click', () => {
+    if (!groupLocalStream) return;
+    groupCamEnabled = !groupCamEnabled;
+    groupLocalStream.getVideoTracks().forEach((t) => (t.enabled = groupCamEnabled));
+    groupToggleCamBtn.textContent = groupCamEnabled ? '🎥' : '📷';
+    groupToggleCamBtn.classList.toggle('active-off', !groupCamEnabled);
+  });
+  groupHangupBtn.addEventListener('click', () => leaveGroupCallIfActive());
+
+  groupToggleScreenshareBtn.addEventListener('click', async () => {
+    if (!groupCallActive) return;
+    if (!groupIsScreenSharing) {
+      try {
+        const screenStream = await navigator.mediaDevices.getDisplayMedia({ video: true });
+        const screenTrack = screenStream.getVideoTracks()[0];
+        groupPeers.forEach((entry) => {
+          const sender = entry.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+          if (sender) sender.replaceTrack(screenTrack);
+        });
+        const localTile = groupVideoGrid.querySelector('[data-peer-id="local"] video');
+        if (localTile) localTile.srcObject = screenStream;
+        groupIsScreenSharing = true;
+        groupToggleScreenshareBtn.classList.add('active-on');
+        screenTrack.onended = () => stopGroupScreenShare();
+      } catch (err) { showToast('Screen sharing was cancelled or is not available.'); }
+    } else {
+      stopGroupScreenShare();
+    }
+  });
+  function stopGroupScreenShare() {
+    if (!groupIsScreenSharing || !groupCameraTrack) return;
+    groupPeers.forEach((entry) => {
+      const sender = entry.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+      if (sender) sender.replaceTrack(groupCameraTrack);
+    });
+    const localTile = groupVideoGrid.querySelector('[data-peer-id="local"] video');
+    if (localTile) localTile.srcObject = groupLocalStream;
+    groupIsScreenSharing = false;
+    groupToggleScreenshareBtn.classList.remove('active-on');
+  }
+
+  groupToggleBlurBtn.addEventListener('click', async () => {
+    if (!groupCallActive) return;
+    if (!groupIsBlurEnabled) {
+      showToast('Loading background blur (experimental, may take a moment)...', 4000);
+      const blurredTrack = await startBackgroundBlur(groupCameraTrack, groupLocalStream);
+      if (!blurredTrack) return;
+      groupPeers.forEach((entry) => {
+        const sender = entry.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+        if (sender) sender.replaceTrack(blurredTrack);
+      });
+      groupIsBlurEnabled = true;
+      groupToggleBlurBtn.classList.add('active-on');
+    } else {
+      stopBackgroundBlur();
+      groupPeers.forEach((entry) => {
+        const sender = entry.pc.getSenders().find((s) => s.track && s.track.kind === 'video');
+        if (sender && groupCameraTrack) sender.replaceTrack(groupCameraTrack);
+      });
+      groupIsBlurEnabled = false;
+      groupToggleBlurBtn.classList.remove('active-on');
+    }
+  });
+
+  function leaveGroupCallIfActive() {
+    if (!groupCallActive) return;
+    stopBackgroundBlur();
+    socket.emit('callroom:leave');
+    groupPeers.forEach((entry) => entry.pc.close());
+    groupPeers.clear();
+    if (groupLocalStream) { groupLocalStream.getTracks().forEach((t) => t.stop()); groupLocalStream = null; }
+    groupCameraTrack = null;
+    groupVideoGrid.innerHTML = '';
+    groupCallScreen.style.display = 'none';
+    groupCallActive = false;
+    groupMicEnabled = true; groupCamEnabled = true; groupIsScreenSharing = false; groupIsBlurEnabled = false;
+    groupToggleMicBtn.textContent = '🎤'; groupToggleCamBtn.textContent = '🎥';
+    groupToggleMicBtn.classList.remove('active-off'); groupToggleCamBtn.classList.remove('active-off');
+    groupToggleScreenshareBtn.classList.remove('active-on'); groupToggleBlurBtn.classList.remove('active-on');
+  }
+
+  // ===========================================================================
+  // Experimental background blur — loads a segmentation model from a CDN the
+  // first time it's used, then composites a blurred background in real time
+  // onto a canvas and streams that canvas as the outgoing video track.
+  //
+  // NOTE: this is best-effort / experimental. It needs a reasonably capable
+  // device and an internet connection (to fetch the model the first time).
+  // ===========================================================================
+  let blurState = null; // { rafId, canvas, ctx, videoEl, segmenter }
+
+  async function loadSelfieSegmentation() {
+    if (window.__selfieSegmentation) return window.__selfieSegmentation;
+    await new Promise((resolve, reject) => {
+      const script = document.createElement('script');
+      script.src = 'https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/selfie_segmentation.js';
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.appendChild(script);
+    });
+    const seg = new SelfieSegmentation({
+      locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/selfie_segmentation/${file}`,
+    });
+    seg.setOptions({ modelSelection: 1 });
+    window.__selfieSegmentation = seg;
+    return seg;
+  }
+
+  async function startBackgroundBlur(track, sourceStream) {
+    if (!track) { showToast('No camera track available for blur.'); return null; }
+    try {
+      const segmenter = await loadSelfieSegmentation();
+      const videoEl = document.createElement('video');
+      videoEl.srcObject = new MediaStream([track]);
+      videoEl.muted = true;
+      await videoEl.play();
+
+      const canvas = document.createElement('canvas');
+      canvas.width = track.getSettings().width || 640;
+      canvas.height = track.getSettings().height || 480;
+      const ctx = canvas.getContext('2d');
+
+      segmenter.onResults((results) => {
+        ctx.save();
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(results.segmentationMask, 0, 0, canvas.width, canvas.height);
+        ctx.globalCompositeOperation = 'source-in';
+        ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.filter = 'blur(12px)';
+        ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+        ctx.filter = 'none';
+        ctx.restore();
+      });
+
+      let running = true;
+      async function frameLoop() {
+        if (!running) return;
+        await segmenter.send({ image: videoEl });
+        blurState.rafId = requestAnimationFrame(frameLoop);
+      }
+      blurState = { canvas, ctx, videoEl, segmenter, stop: () => { running = false; } };
+      frameLoop();
+
+      const canvasStream = canvas.captureStream(24);
+      return canvasStream.getVideoTracks()[0];
+    } catch (err) {
+      console.error('Background blur failed to start:', err);
+      showToast('Could not enable background blur on this device.');
+      return null;
+    }
+  }
+
+  function stopBackgroundBlur() {
+    if (blurState) {
+      blurState.stop();
+      if (blurState.rafId) cancelAnimationFrame(blurState.rafId);
+      blurState.videoEl.srcObject = null;
+      blurState = null;
+    }
+  }
+})();
+</script>
+</body>
+</html>
