@@ -247,6 +247,13 @@
   <h1 id="auth-title">💬 Log In</h1>
   <div id="auth-error"></div>
   <input id="auth-username" type="text" placeholder="Username" maxlength="20" autocomplete="username" />
+  <button class="primary" id="fingerprint-btn" style="background:var(--success);margin-bottom:10px;">👆 Continue with Fingerprint / Face ID</button>
+  <div id="fingerprint-hint" style="font-size:11px;color:var(--text-dim);text-align:center;margin:-4px 0 14px;">Uses your device's built-in biometric hardware — your fingerprint never leaves this device.</div>
+  <div style="display:flex;align-items:center;gap:8px;margin-bottom:14px;">
+    <div style="flex:1;height:1px;background:var(--panel-light);"></div>
+    <span style="font-size:11px;color:var(--text-dim);">or use a password</span>
+    <div style="flex:1;height:1px;background:var(--panel-light);"></div>
+  </div>
   <input id="auth-password" type="password" placeholder="Password" autocomplete="current-password" />
   <button class="primary" id="auth-submit-btn">Log In</button>
   <div id="auth-switch">Don't have an account? <a id="auth-switch-link">Sign up</a></div>
@@ -261,6 +268,7 @@
     <div id="top-nav-spacer"></div>
     <div class="avatar" id="me-avatar" style="margin-right:6px;"></div>
     <span id="me-name" style="font-size:13px;font-weight:600;margin-right:8px;"></span>
+    <button class="icon-btn" id="add-fingerprint-btn" title="Add fingerprint login" style="display:none;">👆</button>
     <button class="icon-btn" id="theme-toggle-btn" title="Toggle theme">🌙</button>
     <button class="icon-btn" id="notif-toggle-btn" title="Enable notifications">🔔</button>
     <button class="icon-btn" id="logout-btn" title="Log out">⏻</button>
@@ -303,6 +311,7 @@
             <div>
               <h2 id="room-title"></h2>
               <span id="room-label"></span>
+              <span id="encryption-badge" style="display:none;font-size:11px;color:var(--success);">🔒 End-to-end encrypted</span>
             </div>
             <button class="icon-btn" id="search-toggle-btn" title="Search messages">🔍</button>
           </div>
@@ -447,6 +456,7 @@
 <div id="toast"></div>
 
 <script src="/socket.io/socket.io.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@simplewebauthn/browser/dist/bundle/index.umd.min.js"></script>
 <script>
 (function () {
   'use strict';
@@ -483,6 +493,9 @@
   const authPassword = $('auth-password');
   const authSubmitBtn = $('auth-submit-btn');
   const authSwitchLink = $('auth-switch-link');
+  const fingerprintBtn = $('fingerprint-btn');
+  const addFingerprintBtn = $('add-fingerprint-btn');
+  const encryptionBadge = $('encryption-badge');
   const authSwitchText = $('auth-switch');
 
   const appShell = $('app-shell');
@@ -665,7 +678,7 @@
       playBeep();
       if ('Notification' in window && Notification.permission === 'granted') {
         new Notification(message.username, {
-          body: message.text || (message.attachment ? `Sent a file: ${message.attachment.filename}` : 'New message'),
+          body: message.encrypted ? '🔒 New encrypted message' : (message.text || (message.attachment ? `Sent a file: ${message.attachment.filename}` : 'New message')),
         });
       }
     }
@@ -734,6 +747,178 @@
   registerServiceWorker();
 
   // ===========================================================================
+  // WebAuthn — fingerprint / Face ID signup & login
+  // ===========================================================================
+  function webauthnSupported() {
+    return window.SimpleWebAuthnBrowser && window.PublicKeyCredential;
+  }
+
+  fingerprintBtn.addEventListener('click', async () => {
+    if (!webauthnSupported()) {
+      authError.textContent = 'Your browser doesn\'t support fingerprint/Face ID login. Try Chrome, Edge, or Safari, and make sure the page is loaded over HTTPS (or localhost).';
+      return;
+    }
+    const username = authUsername.value.trim();
+    if (!username) { authError.textContent = 'Enter a username first.'; return; }
+    authError.textContent = '';
+
+    try {
+      if (authMode === 'register') {
+        await fingerprintSignUp(username);
+      } else {
+        await fingerprintLogin(username);
+      }
+    } catch (err) {
+      console.error('WebAuthn error:', err);
+      if (err.name === 'NotAllowedError') {
+        authError.textContent = 'Fingerprint prompt was cancelled or timed out.';
+      } else if (err.name === 'InvalidStateError') {
+        authError.textContent = 'A fingerprint is already registered for this device/account.';
+      } else {
+        authError.textContent = 'Fingerprint authentication failed on this device.';
+      }
+    }
+  });
+
+  async function fingerprintSignUp(username) {
+    const optionsRes = await fetch('/api/webauthn/register-options', {
+      method: 'POST', headers: apiHeaders(), body: JSON.stringify({ username }),
+    }).then((r) => r.json());
+    if (!optionsRes.ok) { authError.textContent = optionsRes.error; return; }
+
+    const attResp = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON: optionsRes.options });
+
+    const verifyRes = await fetch('/api/webauthn/register-verify', {
+      method: 'POST', headers: apiHeaders(), body: JSON.stringify({ username, response: attResp }),
+    }).then((r) => r.json());
+    if (!verifyRes.ok) { authError.textContent = verifyRes.error; return; }
+
+    authToken = verifyRes.token; me = verifyRes.user;
+    localStorage.setItem('chat_token', authToken);
+    enterApp();
+  }
+
+  async function fingerprintLogin(username) {
+    const optionsRes = await fetch('/api/webauthn/login-options', {
+      method: 'POST', headers: apiHeaders(), body: JSON.stringify({ username }),
+    }).then((r) => r.json());
+    if (!optionsRes.ok) { authError.textContent = optionsRes.error; return; }
+
+    const authResp = await SimpleWebAuthnBrowser.startAuthentication({ optionsJSON: optionsRes.options });
+
+    const verifyRes = await fetch('/api/webauthn/login-verify', {
+      method: 'POST', headers: apiHeaders(), body: JSON.stringify({ challengeKey: optionsRes.challengeKey, response: authResp }),
+    }).then((r) => r.json());
+    if (!verifyRes.ok) { authError.textContent = verifyRes.error; return; }
+
+    authToken = verifyRes.token; me = verifyRes.user;
+    localStorage.setItem('chat_token', authToken);
+    enterApp();
+  }
+
+  addFingerprintBtn.addEventListener('click', async () => {
+    if (!webauthnSupported()) { showToast('Fingerprint login isn\'t supported in this browser.'); return; }
+    try {
+      const optionsRes = await fetch('/api/webauthn/add-options', { method: 'POST', headers: apiHeaders() }).then((r) => r.json());
+      if (!optionsRes.ok) { showToast(optionsRes.error); return; }
+      const attResp = await SimpleWebAuthnBrowser.startRegistration({ optionsJSON: optionsRes.options });
+      const verifyRes = await fetch('/api/webauthn/add-verify', {
+        method: 'POST', headers: apiHeaders(), body: JSON.stringify({ response: attResp }),
+      }).then((r) => r.json());
+      if (!verifyRes.ok) { showToast(verifyRes.error); return; }
+      showToast('Fingerprint login enabled for this account!');
+      addFingerprintBtn.style.display = 'none';
+      me.hasFingerprint = true;
+    } catch (err) {
+      console.error(err);
+      showToast('Could not add fingerprint on this device.');
+    }
+  });
+
+  // ===========================================================================
+  // End-to-end encryption (E2EE) for direct messages
+  // ===========================================================================
+  // Each account has an ECDH (P-256) key pair. The private key never leaves
+  // this browser (stored in localStorage, per-device). The public key is
+  // uploaded to the server so others can encrypt messages TO you — public
+  // keys are, by definition, safe to share.
+  //
+  // For any 1-to-1 DM, both sides derive the SAME shared AES key from
+  // (their own private key + the other person's public key) via ECDH — the
+  // server only ever sees encrypted bytes it cannot read.
+  const dmSharedKeys = new Map(); // room -> CryptoKey
+
+  async function getOrCreateMyKeyPair() {
+    const storageKey = `chat_privkey_${me.id}`;
+    const stored = localStorage.getItem(storageKey);
+    if (stored) {
+      try {
+        const jwk = JSON.parse(stored);
+        const privateKey = await crypto.subtle.importKey('jwk', jwk, { name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey']);
+        return { privateKey, publicJwk: JSON.parse(localStorage.getItem(`chat_pubkey_${me.id}`)) };
+      } catch (e) { /* fall through and regenerate */ }
+    }
+
+    const keyPair = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveKey']);
+    const privateJwk = await crypto.subtle.exportKey('jwk', keyPair.privateKey);
+    const publicJwk = await crypto.subtle.exportKey('jwk', keyPair.publicKey);
+    localStorage.setItem(storageKey, JSON.stringify(privateJwk));
+    localStorage.setItem(`chat_pubkey_${me.id}`, JSON.stringify(publicJwk));
+
+    await fetch('/api/e2ee/public-key', { method: 'POST', headers: apiHeaders(), body: JSON.stringify({ publicKey: publicJwk }) });
+
+    return { privateKey: keyPair.privateKey, publicJwk };
+  }
+
+  let myKeyPair = null;
+
+  async function getSharedKeyForDm(room, theirPublicJwk) {
+    if (dmSharedKeys.has(room)) return dmSharedKeys.get(room);
+    if (!theirPublicJwk || !myKeyPair) return null;
+    try {
+      const theirPublicKey = await crypto.subtle.importKey('jwk', theirPublicJwk, { name: 'ECDH', namedCurve: 'P-256' }, true, []);
+      const sharedKey = await crypto.subtle.deriveKey(
+        { name: 'ECDH', public: theirPublicKey },
+        myKeyPair.privateKey,
+        { name: 'AES-GCM', length: 256 },
+        false,
+        ['encrypt', 'decrypt']
+      );
+      dmSharedKeys.set(room, sharedKey);
+      return sharedKey;
+    } catch (err) {
+      console.error('Failed to derive shared key:', err);
+      return null;
+    }
+  }
+
+  async function encryptForDm(room, plaintext) {
+    const key = dmSharedKeys.get(room);
+    if (!key) return null;
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const encoded = new TextEncoder().encode(plaintext);
+    const ciphertextBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, encoded);
+    return {
+      ciphertext: btoa(String.fromCharCode(...new Uint8Array(ciphertextBuf))),
+      iv: btoa(String.fromCharCode(...iv)),
+    };
+  }
+
+  async function decryptDmMessage(room, encrypted) {
+    const key = dmSharedKeys.get(room);
+    if (!key) return null;
+    try {
+      const ciphertext = Uint8Array.from(atob(encrypted.ciphertext), (c) => c.charCodeAt(0));
+      const iv = Uint8Array.from(atob(encrypted.iv), (c) => c.charCodeAt(0));
+      const plainBuf = await crypto.subtle.decrypt({ name: 'AES-GCM', iv }, key, ciphertext);
+      return new TextDecoder().decode(plainBuf);
+    } catch (err) {
+      console.error('Decryption failed:', err);
+      return null;
+    }
+  }
+
+  // ===========================================================================
   // Enter app
   // ===========================================================================
   function enterApp() {
@@ -743,6 +928,9 @@
     meName.textContent = me.username;
     meAvatar.textContent = initials(me.username);
     meAvatar.style.background = me.avatarColor || '#6366f1';
+    addFingerprintBtn.style.display = me.hasFingerprint ? 'none' : (webauthnSupported() ? 'inline-flex' : 'none');
+
+    getOrCreateMyKeyPair().then((kp) => { myKeyPair = kp; });
 
     socket = io({ auth: { token: authToken } });
     registerSocketHandlers();
@@ -831,7 +1019,7 @@
     leaveGroupCallIfActive();
 
     const payload = groupId ? { groupId } : targetUserId ? { targetUserId } : { room: roomName || 'general' };
-    socket.emit('room:join', payload, (res) => {
+    socket.emit('room:join', payload, async (res) => {
       if (!res.ok) return showToast(res.error);
 
       currentRoom = res.room;
@@ -844,12 +1032,26 @@
       roomLabel.textContent = currentRoomIsDm ? 'Direct message' : currentRoomIsGroup ? 'Private group' : 'Room';
       roomInput.value = (!currentRoomIsDm && !currentRoomIsGroup) ? currentRoom : '';
 
+      // Set up (or fail gracefully on) end-to-end encryption for this DM
+      let dmEncryptionReady = false;
+      if (currentRoomIsDm && currentDmTarget) {
+        if (currentDmTarget.publicKey && myKeyPair) {
+          const key = await getSharedKeyForDm(currentRoom, currentDmTarget.publicKey);
+          dmEncryptionReady = !!key;
+        }
+      }
+      encryptionBadge.style.display = dmEncryptionReady ? 'inline' : 'none';
+      searchToggleBtn.style.display = currentRoomIsDm ? 'none' : 'inline-flex';
+      if (currentRoomIsDm && !dmEncryptionReady && currentDmTarget) {
+        showToast(`${currentDmTarget.username} hasn't set up encryption yet — messages will be sent as plain text until they do.`, 4000);
+      }
+
       messagesEl.innerHTML = '';
       allMessages = res.history || [];
       hasMoreHistory = !!res.hasMore;
       oldestLoadedTimestamp = allMessages.length ? allMessages[0].timestamp : null;
       renderLoadMoreButton();
-      allMessages.forEach(appendChatMessage);
+      for (const m of allMessages) await appendChatMessage(m);
       searchBar.style.display = 'none';
       searchResultsEl.textContent = '';
       scrollMessagesToBottom();
@@ -874,16 +1076,16 @@
 
   function loadMoreHistory() {
     if (!oldestLoadedTimestamp) return;
-    socket.emit('message:loadMore', { beforeTimestamp: oldestLoadedTimestamp }, (res) => {
+    socket.emit('message:loadMore', { beforeTimestamp: oldestLoadedTimestamp }, async (res) => {
       if (!res.ok) return;
       hasMoreHistory = res.hasMore;
       const prevHeight = messagesEl.scrollHeight;
       const btn = $('load-more-btn');
       if (btn) btn.remove();
-      res.messages.slice().reverse().forEach((m) => {
+      for (const m of res.messages.slice().reverse()) {
         allMessages.unshift(m);
-        appendChatMessage(m, true);
-      });
+        await appendChatMessage(m, true);
+      }
       if (res.messages.length) oldestLoadedTimestamp = res.messages[0].timestamp;
       renderLoadMoreButton();
       messagesEl.scrollTop = messagesEl.scrollHeight - prevHeight;
@@ -902,9 +1104,9 @@
       }
     });
 
-    socket.on('message:new', (message) => {
+    socket.on('message:new', async (message) => {
       allMessages.push(message);
-      appendChatMessage(message);
+      await appendChatMessage(message);
       if (message.userId !== me.id) {
         notifyNewMessage(message);
         socket.emit('message:read', { messageIds: [message.id] });
@@ -1006,7 +1208,7 @@
   // ===========================================================================
   // Messages: render, attachments, reactions, edit/delete, read receipts
   // ===========================================================================
-  function appendChatMessage(message, prepend) {
+  async function appendChatMessage(message, prepend) {
     if (message.deletedForEveryone) return; // don't render fully-deleted messages from history
     const div = document.createElement('div');
     const isOwn = message.userId === me.id;
@@ -1015,7 +1217,14 @@
     const time = new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 
     let bodyHtml = '';
-    if (message.text) bodyHtml += `<div class="bubble-text">${renderRichText(message.text)}</div>`;
+    if (message.encrypted) {
+      const decrypted = await decryptDmMessage(message.room || currentRoom, message.encrypted);
+      bodyHtml += decrypted !== null
+        ? `<div class="bubble-text">🔒 ${renderRichText(decrypted)}</div>`
+        : `<div class="bubble-text" style="opacity:0.6;font-style:italic;">🔒 Can't decrypt (different device/browser)</div>`;
+    } else if (message.text) {
+      bodyHtml += `<div class="bubble-text">${renderRichText(message.text)}</div>`;
+    }
     if (message.attachment) bodyHtml += renderAttachment(message.attachment);
 
     const readReceiptHtml = isOwn
@@ -1027,7 +1236,7 @@
       <div class="meta">${escapeHtml(message.username)} · ${time}${editedTag}${readReceiptHtml}</div>
       <div class="bubble">${bodyHtml}</div>
       <div class="msg-actions">
-        ${isOwn ? `<button class="edit-btn" title="Edit">✏️</button><button class="delete-everyone-btn" title="Delete for everyone">🗑️</button>` : ''}
+        ${isOwn && !message.encrypted ? `<button class="edit-btn" title="Edit">✏️</button><button class="delete-everyone-btn" title="Delete for everyone">🗑️</button>` : (isOwn ? `<button class="delete-everyone-btn" title="Delete for everyone">🗑️</button>` : '')}
         <button class="delete-me-btn" title="Delete for me">🙈</button>
       </div>
       <div class="react-picker" data-message-id="${message.id}">
@@ -1048,7 +1257,8 @@
     });
 
     if (isOwn) {
-      div.querySelector('.edit-btn').addEventListener('click', () => startEditMessage(div, message));
+      const editBtn = div.querySelector('.edit-btn');
+      if (editBtn) editBtn.addEventListener('click', () => startEditMessage(div, message));
       div.querySelector('.delete-everyone-btn').addEventListener('click', () => {
         if (!confirm('Delete this message for everyone?')) return;
         socket.emit('message:delete', { messageId: message.id, forEveryone: true }, (res) => { if (!res.ok) showToast(res.error); });
@@ -1149,11 +1359,24 @@
     pendingAttachment = null; fileInput.value = ''; attachmentPreviewBar.style.display = 'none';
   });
 
-  chatForm.addEventListener('submit', (e) => {
+  chatForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const text = messageInput.value.trim();
     if (!text && !pendingAttachment) return;
-    socket.emit('message:send', { text, attachment: pendingAttachment }, (res) => { if (!res.ok) showToast(res.error); });
+
+    const payload = { attachment: pendingAttachment };
+    // If this DM has encryption set up, encrypt the text client-side and
+    // send ciphertext instead of plain text — the server never sees the
+    // real message content for encrypted DMs.
+    if (currentRoomIsDm && text && dmSharedKeys.has(currentRoom)) {
+      const encrypted = await encryptForDm(currentRoom, text);
+      if (encrypted) payload.encrypted = encrypted;
+      else payload.text = text; // fallback if encryption unexpectedly failed
+    } else if (text) {
+      payload.text = text;
+    }
+
+    socket.emit('message:send', payload, (res) => { if (!res.ok) showToast(res.error); });
     messageInput.value = '';
     pendingAttachment = null; fileInput.value = ''; attachmentPreviewBar.style.display = 'none';
     socket.emit('typing:stop');

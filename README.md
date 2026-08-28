@@ -4,35 +4,35 @@ A full-featured, social-media-style real-time chat application built with **Node
 
 ## Features
 
+### Security & Privacy
+- 👆 **Fingerprint / Face ID login (WebAuthn)** — passwordless signup and login using your device's built-in biometric hardware. The fingerprint scan itself never leaves your device — the server only ever gets a cryptographic "yes, verified" signal, never the biometric data.
+- 🔒 **End-to-end encryption for Direct Messages** — DM text is encrypted in your browser before it's sent; the server stores and relays only ciphertext it cannot read. Uses ECDH (P-256) key exchange + AES-GCM, all via the browser's built-in Web Crypto API.
+- 🔐 Password accounts still fully supported (fingerprint is optional, not required)
+- Session persistence across server restarts (login tokens saved to disk)
+
 ### Chat
-- 🔐 User accounts (register/login, hashed passwords)
 - 🔴 Real-time messaging with Socket.io
-- 🏠 Public rooms + 💌 1-to-1 direct messages + 👥 **private invite-only groups**
-- 💾 Message history with **infinite-scroll pagination** ("Load older messages")
-- ✏️ **Edit messages**, 🗑️ **delete for everyone** or **delete for me**
-- ✅✅ **Read receipts** — single check = sent, double blue check = read
-- 😀 Emoji reactions (toggle on/off)
-- ✍️ Rich text — `**bold**`, `*italic*`, auto-linked URLs
-- 📎 File & image sharing (up to 10MB)
-- 🔍 Message search within a room
+- 🏠 Public rooms + 💌 1-to-1 direct messages + 👥 private invite-only groups
+- 💾 Message history with infinite-scroll pagination
+- ✏️ Edit messages, 🗑️ delete for everyone or delete for me
+- ✅✅ Read receipts
+- 😀 Emoji reactions, ✍️ rich text, 📎 file & image sharing (up to 10MB)
+- 🔍 Message search (plaintext rooms/groups only — see Known Limitations)
 - 👀 Live online user list, ⌨️ typing indicators
 
 ### Social
-- ⭕ **Status/Stories** (WhatsApp-style) — post text or image updates that disappear after 24 hours, with a "seen by" list for your own status
-- 📰 **Feed** (Facebook-style) — post updates with text/photos, like, comment, and scroll through an **infinite-scrolling** feed
+- ⭕ Status/Stories (24-hour expiry, "seen by" list)
+- 📰 Feed — posts, likes, comments, infinite scroll
 
 ### Calling
 - 📞🎥 1-to-1 audio & video calling (WebRTC)
-- 👥🎥 Group calling (WebRTC mesh — great for small groups)
-- 🖥️ **Screen sharing** in both 1-to-1 and group calls
-- 🌫️ **Experimental background blur** (loads a segmentation model on demand)
+- 👥🎥 Group calling (WebRTC mesh)
+- 🖥️ Screen sharing, 🌫️ experimental background blur
 
 ### Platform
-- 🌗 Dark/light theme toggle
-- 🔔 **Real push notifications** — get notified even when the browser is fully closed (via a Service Worker + Web Push)
-- 📲 **Installable as an app (PWA)** — "Add to Home Screen" / "Install" from the browser
+- 🌗 Dark/light theme, 📲 installable as a PWA
+- 🔔 Real push notifications (even with the browser fully closed)
 - 🚦 Rate limiting, 🛡️ input sanitization, blocked dangerous file types
-- ♻️ Graceful server shutdown
 
 ## Tech Stack
 
@@ -84,25 +84,28 @@ chat-app/
 
 | Feature | How |
 |---|---|
-| **Rooms** | Type a room name in the sidebar → "Go". Anyone who joins the same name sees the same chat. |
+| **Fingerprint signup** | On the login screen, type a username, then click "Continue with Fingerprint / Face ID" instead of setting a password. Your device will prompt for your fingerprint/Face ID. |
+| **Fingerprint login** | Same button — type your username and use your fingerprint instead of a password. |
+| **Add fingerprint to a password account** | Once logged in with a password, click the 👆 icon in the top bar to add fingerprint login to that account. |
+| **Encrypted DMs** | Automatic — open any Direct Message and if both people have opened the app since this update, you'll see "🔒 End-to-end encrypted" in the chat header. Nothing to turn on manually. |
+| **Rooms** | Type a room name in the sidebar → "Go". |
 | **Direct messages** | Click a username under "Direct Messages". |
-| **Private groups** | Click "+ New Group", name it, tick members, create. Only members can see or join it. |
-| **Edit a message** | Hover your own message → ✏️. |
-| **Delete a message** | Hover → 🗑️ (delete for everyone, your messages only) or 🙈 (delete just for you, any message). |
-| **Read receipts** | ✓ = sent, ✓✓ (blue) = the other person opened the room and saw it. |
-| **Load older messages** | Click "Load older messages" at the top of a chat. |
+| **Private groups** | Click "+ New Group", name it, tick members, create. |
+| **Edit a message** | Hover your own message → ✏️ (not available for encrypted DM messages — see limitations). |
+| **Delete a message** | Hover → 🗑️ (delete for everyone) or 🙈 (delete just for you). |
+| **Read receipts** | ✓ = sent, ✓✓ (blue) = read. |
+| **Load older messages** | "Load older messages" button at the top of a chat. |
 | **Reactions** | Hover a message → 😀 → pick an emoji. |
-| **Rich text** | Type `**bold**`, `*italic*`, or paste a URL. |
 | **Files/images** | 📎 button → pick a file → Send. |
-| **Search** | 🔍 icon in the chat header. |
-| **Status** | "⭕ Status" tab → "+ Add Status" → text or image → visible to everyone for 24 hours. Tap a status circle to view; tap left/right to move between someone's updates. |
-| **Feed** | "📰 Feed" tab → write a post (with an optional photo) → Post. Scroll down and older posts load automatically. Like ❤️ or comment 💬 on any post. |
+| **Search** | 🔍 icon in the chat header (rooms/groups only — see limitations). |
+| **Status** | "⭕ Status" tab → "+ Add Status". |
+| **Feed** | "📰 Feed" tab → write a post → Post. |
 | **Theme** | 🌙/☀️ icon in the top bar. |
-| **Push notifications** | Click the 🔔 icon once, allow the browser permission prompt — after that, new DM/group messages notify you even if the browser is closed. |
+| **Push notifications** | Click 🔔 once, allow the permission prompt. |
 | **1-to-1 call** | 📞 or 🎥 next to an online user's name. |
-| **Group call** | "🎥 Start Group Call" in the sidebar (rooms/groups only, not DMs). |
-| **Screen share (in a call)** | 🖥️ button in the call controls. Click again, or use the browser's own "Stop sharing" bar, to go back to your camera. |
-| **Background blur (in a call)** | 🌫️ button — experimental, needs a moment to load the first time and works best on a reasonably fast device. |
+| **Group call** | "🎥 Start Group Call" in the sidebar. |
+| **Screen share (in a call)** | 🖥️ button in the call controls. |
+| **Background blur (in a call)** | 🌫️ button — experimental. |
 
 ## Environment Variables
 
@@ -163,16 +166,30 @@ Auth is via a bearer-style token in the `x-auth-token` header, returned from `/a
 
 This only applies to **DMs and private groups** (where the server knows exactly who should be notified) — open/public rooms don't push, since anyone could be a "member" at any time.
 
+## How End-to-End Encryption & Fingerprint Login Actually Work
+
+**Fingerprint/Face ID login (WebAuthn):** the biometric scan happens entirely inside your device's secure hardware (the same chip that powers Face ID, Windows Hello, or an Android fingerprint sensor). This server never receives, stores, or even sees your fingerprint — it only receives a cryptographic proof that your device's secure hardware verified you. That's also *why* a fake finger or photo can't fool it: liveness/anti-spoofing detection is built into that hardware, not something this app implements itself.
+
+**End-to-end encryption for DMs:** each account generates an ECDH (P-256) key pair the first time you log in. The private key is generated and stays in your browser's local storage — it is never uploaded anywhere. Only the public key (which is safe to share, by design) goes to the server. When you open a DM, both browsers independently compute the *same* shared secret from "my private key + their public key" (a standard, well-established cryptographic technique). Messages are encrypted with that shared key before leaving your browser; the server only ever stores and relays the encrypted bytes.
+
+**Important honesty note:** no realistic system — including this one, including WhatsApp, including Signal — can honestly claim to be "unhackable." What this implementation provides is the same class of encryption serious, professional apps use. It has **not** gone through a professional security audit, which any app handling real user trust at scale eventually needs.
+
 ## Known Limitations
 
-- **JSON-file storage** — fine for learning/small deployments, not built for heavy concurrent traffic. Swapping in a real database (Postgres/MongoDB) would require you to install and run that database server yourself, which is a lot of extra setup — `lib/db.js` is the only file you'd need to change if you go that route later.
-- **In-memory login sessions & push subscriptions state tracking** — restarting the server logs everyone out (though push subscriptions themselves are saved to disk).
+- **E2EE covers DM text only** — file/image attachments in DMs, and all content in rooms/groups/Feed/Status, are **not** end-to-end encrypted. Encrypting attachments and group chats is meaningfully more complex (group E2EE needs per-member key-wrapping) and is a good next step.
+- **No key backup/recovery** — the encryption private key lives only in that one browser's local storage. Clear your browser data, or log in from a new device, and you'll permanently lose the ability to decrypt old messages sent to your old key. Real E2EE apps solve this with dedicated backup systems — a substantial separate project.
+- **Editing is disabled for encrypted messages** — deleting still works, but re-encrypting an edited message wasn't implemented in this pass.
+- **Search doesn't work on encrypted DMs** — the server can't search ciphertext it can't read; search still works normally for rooms/groups.
+- **No professional security audit** — this is a solid, real implementation of standard cryptography, not a substitute for a paid security review before handling sensitive data at scale.
+- **WebAuthn needs HTTPS** to work anywhere except `localhost` — once you deploy to a real domain, you'll need a valid SSL certificate (e.g., via Let's Encrypt, which is free) and to set the `RP_ID`/`ORIGIN` environment variables to match your real domain.
+- **Fingerprint-only accounts have no recovery path yet** — if someone loses access to that specific device, there's no "forgot my device" flow. Consider requiring a backup email/recovery code before a real public launch.
+- **JSON-file storage** — fine for learning/small deployments, not built for heavy concurrent traffic. Swapping in a real database (Postgres/MongoDB) would require you to install and run that database server yourself — `lib/db.js` is the only file you'd need to change if you go that route later.
 - **Single server instance only** — no built-in multi-server scaling (would need Redis + a Socket.io adapter).
-- **No TURN server** — only public STUN servers are configured for WebRTC, so calls may fail to connect on some strict corporate/mobile networks. Add a TURN server (`coturn`, Twilio, Cloudflare, etc.) for full reliability.
-- **Group calls are mesh, not an SFU** — great for ~3–6 people, not built for large group calls (10+); that needs a real media server (mediasoup/LiveKit/Janus).
+- **No TURN server** — only public STUN servers are configured for WebRTC, so calls may fail to connect on some strict corporate/mobile networks.
+- **Group calls are mesh, not an SFU** — great for ~3–6 people, not built for large group calls (10+).
 - **Background blur is experimental/best-effort** and could not be tested with a live camera in the environment this was built in.
-- **Feed and Status are global/public** — there's no friends/followers system yet, so everyone sees everyone's posts and statuses. See "Next Steps" below.
-- **Files live on local disk** — fine for one server, but won't survive redeploys on most hosting platforms (use S3/Cloud Storage for that) and isn't virus-scanned.
+- **Feed and Status are global/public** — no friends/followers system yet.
+- **Files live on local disk** — won't survive redeploys on most hosting platforms; not virus-scanned.
 
 ## Ideas for Further Improvement
 

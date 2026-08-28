@@ -30,6 +30,12 @@ const compression = require('compression');
 const multer = require('multer');
 const bcrypt = require('bcryptjs');
 const webpush = require('web-push');
+const {
+  generateRegistrationOptions,
+  verifyRegistrationResponse,
+  generateAuthenticationOptions,
+  verifyAuthenticationResponse,
+} = require('@simplewebauthn/server');
 const { Server } = require('socket.io');
 
 const db = require('./lib/db');
@@ -72,6 +78,37 @@ function loadOrCreateVapidKeys() {
 }
 const vapidKeys = loadOrCreateVapidKeys();
 webpush.setVapidDetails('mailto:admin@example.com', vapidKeys.publicKey, vapidKeys.privateKey);
+
+// ---------------------------------------------------------------------------
+// WebAuthn (fingerprint / Face ID / Windows Hello) setup
+// ---------------------------------------------------------------------------
+//
+// The actual biometric scan NEVER touches this server — it happens inside
+// the user's device's secure hardware. The device just tells us "yes, this
+// is genuinely the registered person" (a cryptographic proof), which is why
+// a photocopy/fake finger can't fool it — that check happens in hardware we
+// don't control and can't be tricked from here.
+//
+// NOTE: WebAuthn requires HTTPS in production (a plain http:// site only
+// works for this on localhost). RP_ID should be your real domain once you
+// deploy (e.g. "mychatapp.com"); it defaults to "localhost" for local dev.
+
+const RP_NAME = process.env.RP_NAME || 'Real-Time Chat';
+const RP_ID = process.env.RP_ID || 'localhost';
+const ORIGIN = process.env.ORIGIN || `http://localhost:${PORT}`;
+
+/** Temporary challenge storage while a WebAuthn ceremony is in progress.
+ * Map<username, { challenge, expiresAt }> */
+const webauthnChallenges = new Map();
+function storeChallenge(key, challenge) {
+  webauthnChallenges.set(key, { challenge, expiresAt: Date.now() + 5 * 60 * 1000 });
+}
+function consumeChallenge(key) {
+  const entry = webauthnChallenges.get(key);
+  webauthnChallenges.delete(key);
+  if (!entry || entry.expiresAt < Date.now()) return null;
+  return entry.challenge;
+}
 
 /** Sends a push notification to a user's subscribed devices, but only if
  * they have no currently-connected socket (i.e. the app is fully closed). */
@@ -215,7 +252,7 @@ function getRoomOnlineUsers(room) {
 }
 
 function publicUser(user) {
-  return { id: user.id, username: user.username, avatarColor: user.avatarColor };
+  return { id: user.id, username: user.username, avatarColor: user.avatarColor, publicKey: user.publicKey || null, hasFingerprint: !!(user.credentials && user.credentials.length) };
 }
 
 // ---------------------------------------------------------------------------
@@ -258,8 +295,8 @@ app.post('/api/login', (req, res) => {
   const password = req.body?.password;
 
   const user = db.findUserByUsername(username);
-  if (!user || !bcrypt.compareSync(String(password || ''), user.passwordHash)) {
-    return res.status(401).json({ ok: false, error: 'Invalid username or password.' });
+  if (!user || !user.passwordHash || !bcrypt.compareSync(String(password || ''), user.passwordHash)) {
+    return res.status(401).json({ ok: false, error: user && !user.passwordHash ? 'This account uses fingerprint login only.' : 'Invalid username or password.' });
   }
 
   const token = makeToken();
@@ -285,6 +322,217 @@ app.get('/api/me', (req, res) => {
   const user = db.findUserById(userId);
   if (!user) return res.status(401).json({ ok: false, error: 'User not found.' });
   res.json({ ok: true, user: publicUser(user) });
+});
+
+// ---------------------------------------------------------------------------
+// WebAuthn — fingerprint / Face ID signup & login
+// ---------------------------------------------------------------------------
+
+// Step 1 of signup-with-fingerprint: create a new (passwordless) account and
+// ask the browser to start a registration ceremony with the device's
+// biometric hardware.
+app.post('/api/webauthn/register-options', async (req, res) => {
+  const username = sanitize(req.body?.username);
+  if (!isValidUsername(username)) {
+    return res.status(400).json({ ok: false, error: 'Username must be 3-20 characters (letters, numbers, underscore only).' });
+  }
+  if (db.findUserByUsername(username)) {
+    return res.status(409).json({ ok: false, error: 'Username already taken.' });
+  }
+
+  // Create the account now (with no password — fingerprint is the only credential)
+  const user = {
+    id: crypto.randomUUID(),
+    username,
+    passwordHash: null,
+    avatarColor: randomAvatarColor(),
+    credentials: [],
+    createdAt: Date.now(),
+  };
+  db.createUser(user);
+
+  const options = await generateRegistrationOptions({
+    rpName: RP_NAME,
+    rpID: RP_ID,
+    userID: Buffer.from(user.id),
+    userName: user.username,
+    attestationType: 'none',
+    authenticatorSelection: { residentKey: 'preferred', userVerification: 'required', authenticatorAttachment: 'platform' },
+  });
+  storeChallenge(username, options.challenge);
+
+  res.json({ ok: true, options, userId: user.id });
+});
+
+app.post('/api/webauthn/register-verify', async (req, res) => {
+  const username = sanitize(req.body?.username);
+  const attestationResponse = req.body?.response;
+  const user = db.findUserByUsername(username);
+  if (!user) return res.status(400).json({ ok: false, error: 'Account not found — please try signing up again.' });
+
+  const expectedChallenge = consumeChallenge(username);
+  if (!expectedChallenge) return res.status(400).json({ ok: false, error: 'Registration expired — please try again.' });
+
+  try {
+    const verification = await verifyRegistrationResponse({
+      response: attestationResponse,
+      expectedChallenge,
+      expectedOrigin: ORIGIN,
+      expectedRPID: RP_ID,
+    });
+    if (!verification.verified || !verification.registrationInfo) {
+      return res.status(400).json({ ok: false, error: 'Fingerprint registration could not be verified.' });
+    }
+
+    const { credential } = verification.registrationInfo;
+    db.addCredentialToUser(user.id, {
+      id: credential.id,
+      publicKey: Buffer.from(credential.publicKey).toString('base64'),
+      counter: credential.counter,
+      transports: attestationResponse.response?.transports || [],
+    });
+
+    const token = makeToken();
+    authTokens.set(token, user.id);
+    db.saveSession(token, user.id);
+
+    res.json({ ok: true, token, user: publicUser(user) });
+  } catch (err) {
+    console.error('WebAuthn register-verify error:', err);
+    res.status(400).json({ ok: false, error: 'Fingerprint registration failed. Your device may not support this, or the site needs HTTPS.' });
+  }
+});
+
+// Add a fingerprint to an ALREADY logged-in account (e.g. one created with a password)
+app.post('/api/webauthn/add-options', async (req, res) => {
+  const token = req.headers['x-auth-token'];
+  const userId = authTokens.get(token);
+  if (!userId) return res.status(401).json({ ok: false, error: 'Not authenticated.' });
+  const user = db.findUserById(userId);
+
+  const options = await generateRegistrationOptions({
+    rpName: RP_NAME,
+    rpID: RP_ID,
+    userID: Buffer.from(user.id),
+    userName: user.username,
+    attestationType: 'none',
+    excludeCredentials: (user.credentials || []).map((c) => ({ id: c.id, transports: c.transports })),
+    authenticatorSelection: { residentKey: 'preferred', userVerification: 'required', authenticatorAttachment: 'platform' },
+  });
+  storeChallenge(`add:${user.username}`, options.challenge);
+  res.json({ ok: true, options });
+});
+
+app.post('/api/webauthn/add-verify', async (req, res) => {
+  const token = req.headers['x-auth-token'];
+  const userId = authTokens.get(token);
+  if (!userId) return res.status(401).json({ ok: false, error: 'Not authenticated.' });
+  const user = db.findUserById(userId);
+
+  const expectedChallenge = consumeChallenge(`add:${user.username}`);
+  if (!expectedChallenge) return res.status(400).json({ ok: false, error: 'Request expired — please try again.' });
+
+  try {
+    const verification = await verifyRegistrationResponse({
+      response: req.body?.response,
+      expectedChallenge,
+      expectedOrigin: ORIGIN,
+      expectedRPID: RP_ID,
+    });
+    if (!verification.verified || !verification.registrationInfo) {
+      return res.status(400).json({ ok: false, error: 'Could not verify fingerprint.' });
+    }
+    const { credential } = verification.registrationInfo;
+    db.addCredentialToUser(user.id, {
+      id: credential.id,
+      publicKey: Buffer.from(credential.publicKey).toString('base64'),
+      counter: credential.counter,
+      transports: req.body?.response?.response?.transports || [],
+    });
+    res.json({ ok: true });
+  } catch (err) {
+    console.error('WebAuthn add-verify error:', err);
+    res.status(400).json({ ok: false, error: 'Could not add fingerprint on this device.' });
+  }
+});
+
+// Login with fingerprint. Supports both "I typed my username" and fully
+// usernameless/discoverable login (leave username blank) on devices/browsers
+// that support resident keys.
+app.post('/api/webauthn/login-options', async (req, res) => {
+  const username = sanitize(req.body?.username);
+  let allowCredentials;
+  const challengeKey = username || '__discoverable__';
+
+  if (username) {
+    const user = db.findUserByUsername(username);
+    if (!user || !(user.credentials || []).length) {
+      return res.status(400).json({ ok: false, error: 'No fingerprint registered for this username.' });
+    }
+    allowCredentials = user.credentials.map((c) => ({ id: c.id, transports: c.transports }));
+  }
+
+  const options = await generateAuthenticationOptions({
+    rpID: RP_ID,
+    userVerification: 'required',
+    allowCredentials,
+  });
+  storeChallenge(challengeKey, options.challenge);
+  res.json({ ok: true, options, challengeKey });
+});
+
+app.post('/api/webauthn/login-verify', async (req, res) => {
+  const { challengeKey, response } = req.body || {};
+  const expectedChallenge = consumeChallenge(challengeKey);
+  if (!expectedChallenge) return res.status(400).json({ ok: false, error: 'Login expired — please try again.' });
+
+  const user = db.findUserByCredentialId(response?.id);
+  if (!user) return res.status(400).json({ ok: false, error: 'Unrecognized fingerprint credential.' });
+  const credential = user.credentials.find((c) => c.id === response.id);
+
+  try {
+    const verification = await verifyAuthenticationResponse({
+      response,
+      expectedChallenge,
+      expectedOrigin: ORIGIN,
+      expectedRPID: RP_ID,
+      credential: {
+        id: credential.id,
+        publicKey: Buffer.from(credential.publicKey, 'base64'),
+        counter: credential.counter,
+        transports: credential.transports,
+      },
+    });
+    if (!verification.verified) {
+      return res.status(400).json({ ok: false, error: 'Fingerprint could not be verified.' });
+    }
+    db.updateCredentialCounter(user.id, credential.id, verification.authenticationInfo.newCounter);
+
+    const token = makeToken();
+    authTokens.set(token, user.id);
+    db.saveSession(token, user.id);
+
+    res.json({ ok: true, token, user: publicUser(user) });
+  } catch (err) {
+    console.error('WebAuthn login-verify error:', err);
+    res.status(400).json({ ok: false, error: 'Fingerprint login failed.' });
+  }
+});
+
+// ---------------------------------------------------------------------------
+// E2EE public key exchange (for encrypted direct messages)
+// ---------------------------------------------------------------------------
+
+app.post('/api/e2ee/public-key', (req, res) => {
+  const token = req.headers['x-auth-token'];
+  const userId = authTokens.get(token);
+  if (!userId) return res.status(401).json({ ok: false, error: 'Not authenticated.' });
+  const publicKeyJwk = req.body?.publicKey;
+  if (!publicKeyJwk || typeof publicKeyJwk !== 'object') {
+    return res.status(400).json({ ok: false, error: 'Invalid public key.' });
+  }
+  db.setUserPublicKey(userId, publicKeyJwk);
+  res.json({ ok: true });
 });
 
 app.get('/api/users', (req, res) => {
@@ -568,8 +816,20 @@ io.on('connection', (socket) => {
 
       const text = payload?.text ? sanitize(payload.text) : '';
       const attachment = payload?.attachment;
+      const encrypted = payload?.encrypted; // { ciphertext, iv } — only used for DMs (E2EE)
 
-      if (!text && !attachment) return callback?.({ ok: false, error: 'Empty message.' });
+      let safeEncrypted = null;
+      if (encrypted && isDmRoom(currentRoom)) {
+        if (typeof encrypted.ciphertext !== 'string' || typeof encrypted.iv !== 'string' ||
+            encrypted.ciphertext.length > 4000 || encrypted.iv.length > 200) {
+          return callback?.({ ok: false, error: 'Invalid encrypted payload.' });
+        }
+        // NOTE: this is opaque ciphertext — the server cannot read it, so it is
+        // stored and relayed as-is without any text validation on its contents.
+        safeEncrypted = { ciphertext: encrypted.ciphertext, iv: encrypted.iv };
+      }
+
+      if (!text && !attachment && !safeEncrypted) return callback?.({ ok: false, error: 'Empty message.' });
       if (text && !isValidMessageText(text)) return callback?.({ ok: false, error: 'Invalid message text.' });
 
       let safeAttachment = null;
@@ -588,6 +848,7 @@ io.on('connection', (socket) => {
         userId: socket.userId,
         username: socket.username,
         text: text || null,
+        encrypted: safeEncrypted,
         attachment: safeAttachment,
         reactions: {},
         timestamp: Date.now(),
@@ -603,7 +864,7 @@ io.on('connection', (socket) => {
         if (otherId) {
           pushToOfflineUser(otherId, {
             title: socket.username,
-            body: message.text || (message.attachment ? `Sent a file: ${message.attachment.filename}` : 'New message'),
+            body: safeEncrypted ? '🔒 New encrypted message' : (message.text || (message.attachment ? `Sent a file: ${message.attachment.filename}` : 'New message')),
             room: currentRoom,
           });
         }
